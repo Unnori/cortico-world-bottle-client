@@ -235,3 +235,9 @@ Windows 卡片的新来信与回信使用不同的提示音，在 World「配置
 数据目录的 `bottle-bridge.json` 提供实际 API 地址（会随信箱端口顺延并跳过 7797），不包含凭证。程序须使用部署 secret `BOTTLE_BRIDGE_TOKEN` 的独立 Bearer 凭证；不是 LAN 配对令牌，也不是海边服务端 token。完整字段、冲突和错误规则见源码仓库 `docs/BRIDGE_API.md`。
 
 当前网页与卡片确认包含所见草稿的 ID 和版本，旧确认不会寄出、重写或放弃新稿。Bridge 专用凭证只约束新 API，既有本机路由仍信任同机进程，不能把它理解为操作系统沙盒。
+
+## 许可与资源版权
+
+本扩展源代码采用 MIT 协议；第三方手账涂鸦 SVG 沿用各自 CC BY 3.0 许可（见 [world/stationery/ATTRIBUTION.md](world/stationery/ATTRIBUTION.md)）。
+
+包内赞赏弹窗所使用的约稿表情包（`world/tip-sticker.png`，画师：米画师 @十一飒，约稿人：@云纪）与作者个人微信赞赏码（`world/tip-qr.jpg`）**不包含在 MIT 协议授权范围内**。具体允许与禁止事项（含禁 AI 训练 / 生图、禁挪作他人 OC、禁商用及 Fork 时移除个人赞赏码等）见 [world/ASSETS_LICENSE.md](world/ASSETS_LICENSE.md)。

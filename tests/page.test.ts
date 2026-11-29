@@ -166,7 +166,17 @@ describe('本地信箱页', () => {
     expect(html).not.toContain('<script src');
     // External URLs are explicit handbook, notes and feedback links, never auto-loaded assets.
     expect([...html.matchAll(/(?:src|href)=["'](https?:\/\/[^"']+)/g)].map(match => match[1]))
-      .toEqual(['https://bottle.sqnori.com/guide/', 'https://bottle.sqnori.com/notes/', 'https://github.com/Unnori/cortico-world-bottle-client/issues/new', 'https://docs.qq.com/form/page/DZm5DZ3d4V2JiUmt2']);
+      .toEqual([
+        'https://bottle.sqnori.com/guide/',
+        'https://bottle.sqnori.com/notes/',
+        'https://bottle.sqnori.com/notes/#feedback-wall',
+        'https://bottle.sqnori.com/notes/#postscript',
+        'https://github.com/Unnori/cortico-world-bottle-client/issues/new',
+        'https://docs.qq.com/form/page/DZm5DZ3d4V2JiUmt2',
+        'https://bottle.sqnori.com/notes/#feedback-wall',
+        'https://bottle.sqnori.com/notes/#postscript',
+        'https://bottle.sqnori.com/notes/#postscript',
+      ]);
     expect(html).toContain('仍然寄出');
     expect(html).toContain('写出的信');
     expect(html).toContain('来客来信');

@@ -86,7 +86,7 @@ function Apply-Appearance {
   }
 }
 Accept-Appearance $spec.appearance
-if (-not $Managed) { try { Accept-Appearance (Invoke-RestMethod -Uri ($script:baseUrl + '/appearance') -TimeoutSec 1 -UseBasicParsing) } catch { } }
+if (-not $Managed) { try { $initClient = [System.Net.WebClient]::new(); $initClient.Proxy = $null; $initClient.Encoding = [System.Text.Encoding]::UTF8; try { Accept-Appearance (($initClient.DownloadString($script:baseUrl + '/appearance')) | ConvertFrom-Json) } finally { $initClient.Dispose() } } catch { } }
 Apply-Appearance
 
 $script:busy = $false
@@ -478,7 +478,9 @@ $win.Add_ContentRendered({
 
 # Poll only the local appearance endpoint. Async IO never blocks reading or button clicks.
 Add-Type -AssemblyName System.Net.Http
-$script:themeClient = [System.Net.Http.HttpClient]::new()
+$script:themeHandler = [System.Net.Http.HttpClientHandler]::new()
+$script:themeHandler.UseProxy = $false
+$script:themeClient = [System.Net.Http.HttpClient]::new($script:themeHandler)
 $script:themeClient.Timeout = [TimeSpan]::FromSeconds(1)
 $script:themeRequest = $null
 $script:themeNext = [DateTime]::MinValue

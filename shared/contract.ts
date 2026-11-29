@@ -330,6 +330,7 @@ export interface ReceivedNote { id: string; letterId: string; from: string; body
 export type NotesRes = ReceivedNote[];
 export interface RepostReq { letterId: string; body?: string; topic?: string; stationery?: Stationery }
 export interface RepostRes { ok: true; letterId: string; quota: Quota; repeated?: boolean }
+export type RepostResult = RepostRes | TideOutRes;
 /** Plaintext local backup; v2 includes notes and retained expressions, never secrets or model grants. */
 export interface LetterbookArchive { schemaVersion: 1 | 2; exportedAt: string; entries: Array<{ kind: 'sent' | 'received' | 'reply' | 'star' | 'note'; value: Record<string, unknown> }> }
 

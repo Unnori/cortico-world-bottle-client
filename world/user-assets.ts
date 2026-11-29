@@ -2,7 +2,7 @@
 import {readFileSync,lstatSync,mkdirSync,writeFileSync,unlinkSync,readdirSync} from 'node:fs';
 import {join,resolve,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {soundLibrary,cardSound,type SoundConfig,type SoundKind,type CardSound} from './sound.ts';
+import {soundLibrary,cardSound,soundNumber,type SoundConfig,type SoundKind,type CardSound} from './sound.ts';
 import {loadDoodles,doodleAsset,type DoodleSummary} from './stationery.ts';
 import {sanitizeSvg,recolorSvg} from '../shared/stationery.ts';
 import {digest,putAsset,getAsset,listAssets,localTransaction,writeDocumentTo,withDatabase} from './local-db.ts';
@@ -34,7 +34,17 @@ export function storedSoundList(dir:string):Array<{id:string;label:string;kind:'
 export function nativeSavedSound(dir:string,config:SoundConfig,kind:SoundKind):CardSound|null{
   const prefix=kind==='incoming'?'Incoming':'Reply';if(config.soundEnabled===false)return null;
   const choice=config[`sound${prefix}Pack`],asset=typeof choice==='string'&&choice.startsWith('saved/')?getAsset(dir,'sound',choice.slice(6)):null;
-  if(config[`sound${prefix}Source`]==='pack'&&asset){const folder=join(dir,'bottle-runtime-audio');mkdirSync(folder,{recursive:true});const path=join(folder,asset.id);if(!/^[a-f0-9]{64}\.(wav|mp3|m4a|ogg|aac|flac)$/.test(asset.id))return null;writeFileSync(path,asset.bytes,{mode:0o600});return {path,volume:(config.soundVolume??70)/100,fadeOutMs:config.soundFadeOutMs??250};}
+  if(config[`sound${prefix}Source`]==='pack'&&asset){
+    if(!/^[a-f0-9]{64}\.(wav|mp3|m4a|ogg|aac|flac)$/.test(asset.id))return null;
+    const folder=join(dir,'bottle-runtime-audio'),path=join(folder,asset.id);
+    try{
+      mkdirSync(folder,{recursive:true});
+      let ready=false;
+      try{const stat=lstatSync(path);ready=stat.isFile()&&!stat.isSymbolicLink()&&stat.size===asset.bytes.length;}catch{}
+      if(!ready)writeFileSync(path,asset.bytes,{mode:0o600});
+      return {path,volume:soundNumber(config.soundVolume,70,100)/100,fadeOutMs:soundNumber(config.soundFadeOutMs,250,5000)};
+    }catch{return null;}
+  }
   return cardSound(config,kind);
 }
 export function clearRuntimeSounds(dir:string):void{const folder=join(dir,'bottle-runtime-audio');try{for(const name of readdirSync(folder))if(/^[a-f0-9]{64}\.(wav|mp3|m4a|ogg|aac|flac)$/.test(name))try{unlinkSync(join(folder,name));}catch{}}catch{}}

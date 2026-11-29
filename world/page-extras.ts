@@ -18,7 +18,7 @@ export const extrasScript = String.raw`
     if(draft&&changed)document.getElementById('paper-result').textContent='';
     if(firstDraft){
       paperDraftFocus=true;
-      category='reply';savePref('bottle-category',category);document.getElementById('letter-date').value='';
+      category='reply';savePref('bottle-category',category);document.getElementById('letter-date').value='';document.getElementById('letter-search').value='';
       document.getElementById('letterbook').open=true;openedLetters['reply:'+draft.letterId]=true;
     }
   }
@@ -54,12 +54,12 @@ export const extrasScript = String.raw`
   }
   document.getElementById('paper-rewrite').onclick=function(){
     if(!paperTarget||paperBusy||state.noteRewriting)return;paperBusy=true;renderPaperDraft(state.noteDraft);
-    api('/note/rewrite',{letterId:paperTarget}).then(function(r){document.getElementById('paper-result').textContent=r.message||'没有递出重写邀请，原稿还在。';}).catch(function(){document.getElementById('paper-result').textContent='没有递出重写邀请，原稿还在。';}).then(function(){paperBusy=false;refresh();});
+    api('/note/rewrite',{letterId:paperTarget}).then(function(r){document.getElementById('paper-result').textContent=r.message||'没有递出重写邀请，原稿还在。';}).catch(function(){document.getElementById('paper-result').textContent='没有递出重写邀请，原稿还在。';}).then(function(){paperBusy=false;if(state)renderPaperDraft(state.noteDraft);refresh();});
   };
-  document.getElementById('paper-skip').onclick=function(){if(!paperTarget||paperBusy)return;paperBusy=true;api('/note/discard',{letterId:paperTarget}).then(function(r){if(!r.ok)toast(r.message,true);}).catch(function(){toast('没有放弃，请稍后重试。',true);}).then(function(){paperBusy=false;refresh();});};
+  document.getElementById('paper-skip').onclick=function(){if(!paperTarget||paperBusy)return;paperBusy=true;api('/note/discard',{letterId:paperTarget}).then(function(r){if(!r.ok)toast(r.message,true);}).catch(function(){toast('没有放弃，请稍后重试。',true);}).then(function(){paperBusy=false;if(state)renderPaperDraft(state.noteDraft);refresh();});};
   document.getElementById('paper-send').onclick=function(){
     if(paperBusy||!paperTarget||state.noteRewriting)return;paperBusy=true;renderPaperDraft(state.noteDraft);
-    api('/note',{letterId:paperTarget}).then(function(r){document.getElementById('paper-result').textContent=r.message||'纸条没有寄出。';toast(r.message||'纸条没有寄出。',!r.ok);}).catch(function(){document.getElementById('paper-result').textContent='纸条没有寄出，请稍后重试。';}).then(function(){paperBusy=false;refresh();});
+    api('/note',{letterId:paperTarget}).then(function(r){document.getElementById('paper-result').textContent=r.message||'纸条没有寄出。';toast(r.message||'纸条没有寄出。',!r.ok);}).catch(function(){document.getElementById('paper-result').textContent='纸条没有寄出，请稍后重试。';}).then(function(){paperBusy=false;if(state)renderPaperDraft(state.noteDraft);refresh();});
   };
   function refreshPapers(){
     if(paperFetching||document.hidden||paperClosed)return;

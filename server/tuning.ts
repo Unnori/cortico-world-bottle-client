@@ -182,6 +182,25 @@ export interface TuningReader {
 /** 5 秒够用了：人手改文件不会快过这个节奏，也不会每个请求都 stat 一次。 */
 const MTIME_CACHE_MS = 5_000;
 
+function liveTuning(tuning: Tuning, wall: number): Tuning {
+  let tideOut = tuning.tideOut;
+  if (tideOut.blockThrow || tideOut.blockReply) {
+    const expires = tideOut.until ? Date.parse(tideOut.until) : Number.NaN;
+    if (!Number.isFinite(expires) || expires <= wall) {
+      tideOut = { ...tideOut, blockThrow: false, blockReply: false };
+    }
+  }
+  let announcement = tuning.announcement;
+  if (announcement) {
+    const expires = Date.parse(announcement.showUntil);
+    if (!Number.isFinite(expires) || expires <= wall) {
+      announcement = null;
+    }
+  }
+  if (tideOut === tuning.tideOut && announcement === tuning.announcement) return tuning;
+  return { ...tuning, tideOut, announcement };
+}
+
 export function makeTuningReader(
   file: string | null,
   env: NodeJS.ProcessEnv = process.env,
@@ -192,36 +211,48 @@ export function makeTuningReader(
 
   return {
     current(): Tuning {
-      if (!file) return cached;
       const wall = Date.now();
-      if (wall - checkedAt < MTIME_CACHE_MS) return cached;
+      if (!file) return liveTuning(cached, wall);
+      if (wall - checkedAt < MTIME_CACHE_MS) return liveTuning(cached, wall);
       checkedAt = wall;
       try {
         const mtime = statSync(file).mtimeMs;
         if (mtime !== stamp) {
+          const parsed = parseTuningFile(file);
           stamp = mtime;
-          cached = readOnce(file, env);
+          cached = buildTuning(parsed, env, wall);
         }
       } catch {
-        // 文件被删掉了：沿用上一次读到的值，不退回默认（那会让参数突然跳变）
+        // 文件被删掉或解析失败：沿用上一次读到的值，不退回默认（那会让参数突然跳变）
       }
-      return cached;
+      return liveTuning(cached, wall);
     },
   };
+}
+
+function parseTuningFile(file: string): Partial<Tuning> {
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('invalid tuning object');
+  }
+  return parsed as Partial<Tuning>;
 }
 
 function readOnce(file: string | null, env: NodeJS.ProcessEnv): Tuning {
   let raw: Partial<Tuning> = {};
   if (file) {
     try {
-      raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<Tuning>;
+      raw = parseTuningFile(file);
     } catch {
       raw = {};
     }
   }
-  const perDay = Number(raw.seedsPerDay ?? env.BOTTLE_SEEDS_PER_DAY ?? DEFAULT_TUNING.seedsPerDay);
+  return buildTuning(raw, env, Date.now());
+}
+
+function buildTuning(raw: Partial<Tuning>, env: NodeJS.ProcessEnv, wall: number): Tuning {
   return {
-    seedsPerDay: Number.isFinite(perDay) ? Math.max(0, Math.floor(perDay)) : DEFAULT_TUNING.seedsPerDay,
+    seedsPerDay: pickInt(raw.seedsPerDay ?? env.BOTTLE_SEEDS_PER_DAY, DEFAULT_TUNING.seedsPerDay, 0),
     seedsGlobalOnce: pickBool(raw.seedsGlobalOnce ?? env.BOTTLE_SEEDS_GLOBAL_ONCE, DEFAULT_TUNING.seedsGlobalOnce),
     seedsEnabled: pickBool(raw.seedsEnabled ?? env.BOTTLE_SEEDS_ENABLED, DEFAULT_TUNING.seedsEnabled),
     sendBase: pickInt(raw.sendBase ?? env.BOTTLE_SEND_BASE, DEFAULT_TUNING.sendBase, 0),
@@ -246,17 +277,24 @@ function readOnce(file: string | null, env: NodeJS.ProcessEnv): Tuning {
     seedSlotsMin: pickInt(raw.seedSlotsMin, DEFAULT_TUNING.seedSlotsMin, 0),
     seedSlotsMax: pickInt(raw.seedSlotsMax, DEFAULT_TUNING.seedSlotsMax, 0),
     seedDailyChance: pickChance(raw.seedDailyChance, DEFAULT_TUNING.seedDailyChance),
-    tideOut: readTideOut(raw.tideOut),
-    announcement: readAnnouncement(raw.announcement),
+    tideOut: readTideOut(raw.tideOut, wall),
+    announcement: readAnnouncement(raw.announcement, wall),
     campaignLink: pickText(raw.campaignLink),
     campaignText: pickText(raw.campaignText),
   };
 }
 
+function asFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** 0~1 之间的小数；写坏了退回默认。 */
 function pickChance(value: unknown, fallback: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
+  const n = asFiniteNumber(value);
+  if (n === null) return fallback;
   return Math.max(0, Math.min(1, n));
 }
 
@@ -267,11 +305,11 @@ function pickChance(value: unknown, fallback: number): number {
  * 这一条是刻意做保守的：热载开关如果默认是"开"，一次笔误就能让全服寄不出信，
  * 而且没人知道为什么。宁可"该开的时候没开"，也不要"该关的时候关不掉"。
  */
-function readTideOut(value: unknown): TideOutSettings {
+function readTideOut(value: unknown, wall = Date.now()): TideOutSettings {
   const raw = (value ?? {}) as Partial<TideOutSettings>;
   const until = typeof raw.until === 'string' ? raw.until.trim() : '';
   const expires = until ? Date.parse(until) : Number.NaN;
-  const live = Number.isFinite(expires) && expires > Date.now();
+  const live = Number.isFinite(expires) && expires > wall;
   return {
     until,
     blockThrow: live && raw.blockThrow === true,
@@ -281,14 +319,14 @@ function readTideOut(value: unknown): TideOutSettings {
 }
 
 /** 公告：`showUntil` 过期就当没有。同样保守。 */
-function readAnnouncement(value: unknown): Announcement | null {
+function readAnnouncement(value: unknown, wall = Date.now()): Announcement | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Partial<Announcement>;
   if (typeof raw.id !== 'string' || !raw.id.trim()) return null;
   if (typeof raw.text !== 'string' || !raw.text.trim()) return null;
   const showUntil = typeof raw.showUntil === 'string' ? raw.showUntil.trim() : '';
   const expires = showUntil ? Date.parse(showUntil) : Number.NaN;
-  if (!Number.isFinite(expires) || expires <= Date.now()) return null;
+  if (!Number.isFinite(expires) || expires <= wall) return null;
   return {
     id: raw.id.trim(),
     text: raw.text.trim(),
@@ -311,8 +349,8 @@ function pickText(value: unknown): string {
 
 /** 非负整数，且不低于 `min`。写坏了就退回默认，绝不把海搞挂。 */
 function pickInt(value: unknown, fallback: number, min: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
+  const n = asFiniteNumber(value);
+  if (n === null) return fallback;
   return Math.max(min, Math.floor(n));
 }
 

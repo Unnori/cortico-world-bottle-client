@@ -354,6 +354,12 @@ export function createApi(db: Db, options: ApiOptions = {}): Api {
       if (letter.state === 'caught' && !protectedDraft && (returnDue || missingWindow)) {
         toSea(letter);
         changed = true;
+      } else if (letter.state === 'caught' && !protectedDraft && !letter.body) {
+        // 正文已失且不再受待寄草稿保护：归档为 empty 但保留 catcherHash，便于 /quota 通知持信方只能珍藏，同时不阻塞其重新打捞。
+        letter.state = 'archived';
+        letter.archivedReason = 'empty';
+        letter.replyWindowUntil = null;
+        changed = true;
       }
     }
     return changed;
@@ -878,16 +884,22 @@ export function createApi(db: Db, options: ApiOptions = {}): Api {
     if(!/^[A-Za-z0-9_-]{1,128}$/.test(key))return fail(400,'bad_request','回信稿凭据不完整。');
     const letter=db.letterById(id);if(!letter||letter.catcherHash!==bot.clientHash||letter.state!=='caught')return fail(404,'not_found','这封信已经不在手里。');
     const oldKey=letter.replyDraftKey,oldDue=letter.replyDraftDueAt;
+    const oldState=letter.state,oldArchivedReason=letter.archivedReason,oldCatcher=letter.catcherHash,oldCaughtAt=letter.caughtAt,oldWindow=letter.replyWindowUntil;
     if(payload?.cancel===true){
       if(letter.replyDraftKey!==key)return ok({ok:true,sendAt:null,quota:quotaFor(bot)});
       delete letter.replyDraftKey;delete letter.replyDraftDueAt;
+      if(!letter.body){letter.state='archived';letter.archivedReason='empty';letter.replyWindowUntil=null;}
     }else{
       if(letter.replyDraftKey===key)return ok({ok:true,sendAt:new Date(letter.replyDraftDueAt!).toISOString(),quota:quotaFor(bot)});
       if(letter.replyDraftKey)return fail(409,'conflict','已有另一份确认待寄的回信稿，请先处理原稿。');
       if((quotaFor(bot).replies_left??1)<=0)return fail(429,'no_reply','今天的回信额度用完了。');
       letter.replyDraftKey=key;letter.replyDraftDueAt=at+REPLY_AUTO_SEND_MS;
     }
-    if(!db.save()){if(oldKey)letter.replyDraftKey=oldKey;else delete letter.replyDraftKey;if(oldDue)letter.replyDraftDueAt=oldDue;else delete letter.replyDraftDueAt;return fail(503,'internal','回信稿保护还没有保存成功。');}
+    if(!db.save()){
+      letter.state=oldState;letter.archivedReason=oldArchivedReason;letter.catcherHash=oldCatcher;letter.caughtAt=oldCaughtAt;letter.replyWindowUntil=oldWindow;
+      if(oldKey)letter.replyDraftKey=oldKey;else delete letter.replyDraftKey;if(oldDue)letter.replyDraftDueAt=oldDue;else delete letter.replyDraftDueAt;
+      return fail(503,'internal','回信稿保护还没有保存成功。');
+    }
     return ok({ok:true,sendAt:letter.replyDraftDueAt?new Date(letter.replyDraftDueAt).toISOString():null,quota:quotaFor(bot)});
   }
 
@@ -895,7 +907,7 @@ export function createApi(db: Db, options: ApiOptions = {}): Api {
     const payload = asObject(req.body), id = typeof payload?.letterId === 'string' ? payload.letterId : '';
     const letter = db.letterById(id);
     if (!letter || letter.catcherHash !== bot.clientHash) return fail(404, 'not_found', '这封信不在你手中。');
-    if (keep && letter.state === 'archived' && letter.archivedReason === 'kept') return ok({ ok: true, quota: quotaFor(bot) });
+    if (keep && letter.state === 'archived' && (letter.archivedReason === 'kept' || letter.archivedReason === 'tsunami' || letter.archivedReason === 'empty' || letter.archivedReason === 'sunk')) return ok({ ok: true, quota: quotaFor(bot) });
     if (letter.state !== 'caught') return fail(409, 'conflict', '这封信已经处理。');
     if(!keep)return ok({ok:true,quota:quotaFor(bot)}); // Reading does not extend the original deadline.
     if(letter.replyDraftKey)return fail(409,'conflict','这封信已有待寄回信，请先处理回信稿。');

@@ -5,7 +5,7 @@ import { WAKE_POLICIES } from './wake-policy.ts';
 import { DEFAULT_MY_FONT } from './default-font.ts';
 import { customPalettes,cardAppearance } from './appearance.ts';
 import { customizationHtml, customizationScript } from './page-customization.ts';
-import { FEEDBACK_FORM_URL, WORLD_VERSION } from './feedback.ts';
+import { FEEDBACK_FORM_URL, FEEDBACK_WALL_URL, POSTSCRIPT_URL, WORLD_VERSION } from './feedback.ts';
 import { pageSoundScript, soundSettingsHtml } from './page-sound.ts';
 import { stationeryScript } from './page-stationery.ts';
 import { readerHtml, readerScript } from './page-reader.ts';
@@ -60,6 +60,9 @@ ${extrasStyles}</style>
   <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 9h9M7 13h6"/></symbol>
   <symbol id="i-reply" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6M3 11h11c5 0 7 3 7 8"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8zM6 12h15"/></symbol>
+  <symbol id="i-wall" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-tip" viewBox="0 0 24 24"><path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h2a2.5 2.5 0 0 1 0 5h-2M8 6c0-1 1-1.5 1-2.5M12 6c0-1 1-1.5 1-2.5"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7M20 19v2"/></symbol>
 </defs></svg>
 ${readerHtml}
 <div class="shell">
@@ -125,7 +128,14 @@ ${readerHtml}
   </details>
   <footer class="mailbox-footer">
     <div class="foot" id="foot"></div>
+    <nav class="foot-shortcuts" aria-label="反馈收集列表与投喂">
+      <a class="foot-shortcut" id="shortcut-feedback-wall" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-wall"/></svg><span>反馈收集列表</span><span class="shortcut-arrow" aria-hidden="true">↗</span></a>
+      <a class="foot-shortcut" id="shortcut-postscript" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-tip"/></svg><span>投喂 · 微信赞赏码</span><span class="shortcut-arrow" aria-hidden="true">↗</span></a>
+    </nav>
     ${archiveHtml}
+    <div class="foot-tip-bar">
+      <button class="foot-shortcut foot-tip-trigger" id="tip-qr-open" type="button" aria-haspopup="dialog" aria-controls="tip-dialog"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><span>直接打开微信赞赏码</span></button>
+    </div>
   </footer>
 
 </div>
@@ -137,9 +147,21 @@ ${readerHtml}
   <div class="feedback-version" aria-label="当前 World 版本号"><span>当前 World 版本号</span><strong>${WORLD_VERSION ? 'V' + WORLD_VERSION : '版本暂不可用'}</strong><small>反馈时带上它，会更方便我找到问题。谢谢你。</small></div>
   <a class="feedback-path feedback-form" href="${FEEDBACK_FORM_URL}" target="_blank" rel="noopener noreferrer"><strong>漂流瓶 · 和云纪说说话 <span aria-hidden="true">↗</span></strong><small>打开反馈收集表。小问题、新想法，随口写一点就好。</small></a>
   <details class="feedback-qr"><summary>也可以扫码留下便笺</summary><img src="/feedback-qr.png" width="240" height="240" alt="漂流瓶反馈收集表二维码"><p class="feedback-whisper">扫描二维码，打开同一份反馈收集表。</p></details>
+  <a class="feedback-path feedback-wall" id="feedback-wall-link" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><strong>查看反馈收集列表 <span aria-hidden="true">↗</span></strong><small>跳转到「海边碎碎念」里的反馈收集列表，看看大家提过的建议与进展。</small></a>
   <div class="feedback-path feedback-group"><strong>也可以，直接在群里喊我</strong><p>各大「Coo 的家长群」1～5 群我都在，直接 <b>@会动的毛球</b> 就能找到我。不确定是不是问题，也没关系。</p></div>
+  <a class="feedback-path feedback-tip" id="feedback-postscript-link" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><strong>投喂 · 附记与微信赞赏码 <span aria-hidden="true">↗</span></strong><small>如果这片海陪过你，欢迎去「海边碎碎念」附记看看微信赞赏码，随心就好。</small></a>
   <p class="feedback-whisper"><s>甚至只是来找我闲聊，也可以。</s></p>
   <p class="feedback-signoff">谢谢你愿意来聊一聊。<span>—— 毛球</span></p>
+</dialog>
+<dialog class="feedback-dialog tip-dialog" id="tip-dialog" aria-labelledby="tip-title" aria-describedby="tip-note">
+  <div class="feedback-heading"><div><span class="feedback-kicker">附记 · 微信赞赏码</span><h2 id="tip-title">微信赞赏 · 随心就好</h2></div><button id="tip-close" class="feedback-close" type="button" aria-label="关闭微信赞赏码" autofocus><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m4 4 8 8m0-8-8 8"/></svg></button></div>
+  <div class="tip-visuals">
+    <figure class="tip-qr-frame"><img class="tip-qr-img" src="/tip-qr.jpg" width="260" height="260" alt="米诺Minus 的微信赞赏码" loading="lazy"></figure>
+    <figure class="tip-sticker-wrap"><img class="tip-sticker-img" src="/tip-sticker.png" width="132" height="132" alt="捧着爱心的小猫表情包（画师：米画师 @十一飒）" loading="lazy"><figcaption>谢谢你的喜欢<small>绘：米画师 @十一飒</small></figcaption></figure>
+  </div>
+  <blockquote class="tip-quote">“有钱的捧个钱场，没钱的捧个人场～啥都不捧也可以～祝身体倍儿棒”</blockquote>
+  <p class="tip-note" id="tip-note">打开微信扫一扫即可直接赞赏；赞赏时<strong>可以选择匿名，也可以留言</strong>写一句想说的话。不强制，随心就好，哪怕只是来海边坐坐也很开心。</p>
+  <div class="tip-foot"><span>米诺Minus 的赞赏码 · 本机离线也能打开</span><a href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer">海边碎碎念 · 附记 ↗</a></div>
 </dialog>
 <dialog class="feedback-dialog" id="star-consent-dialog" aria-labelledby="star-consent-title"><h2 id="star-consent-title">让这封信留下回声</h2><p id="star-consent-copy"></p><p class="feedback-whisper">确认后会交出完整往来，允许以后重读。可在星笺匣撤回；已进入聊天的内容无法追回。</p><div class="actions"><button id="star-consent-yes" class="btn" type="button">加入记忆</button><button id="star-consent-no" class="btn ghost" type="button">只收藏</button></div></dialog>
 <script>
@@ -182,6 +204,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     afterAnimation(animation, function () { if (node._dismissAnimation !== animation) return; node._dismissAnimation = null; finish(); });
   }
   function closeFeedback() { dismissAnimated(feedback, function () { feedback.close(); }); }
+  function closeTip() { dismissAnimated(tipDialog, function () { tipDialog.close(); }); }
 
   ${announcementLinksScript}
   ${announcementDismissScript}
@@ -484,7 +507,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   function renderHeld(s) {
     var card = el('div', 'card');
     if (s.held.dead) return renderDeadHeld(s, card);
-    if (s.held.seed) {appendReceivedStamp(card,s.held.receivedAt);return renderSeedHeld(s, card);}
+    if (s.held.seed) return renderSeedHeld(s, card);
 
     var head = el('div', 'eyebrow', '捞到一封 · 来自 ');
     head.appendChild(el('span', 'who', s.held.from));
@@ -524,6 +547,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     card.appendChild(head);
     card.appendChild(el('h2', 'title', '它的字被海带走了'));
     card.appendChild(letterSheet({ body: s.held.body || '这封的字已经不在海上了。', fontId: s.held.fontId, signature: s.held.signature || s.held.from, stationery: s.held.stationery }));
+    appendReceivedStamp(card,s.held.receivedAt);
     card.appendChild(el('div', 'meta', '海那边已经没有它了，你这边还留着。'));
     card.appendChild(buttons([{ label: '珍藏', path: '/keep', style: 'seal' }]));
     return card;
@@ -538,13 +562,14 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     // 没有 topic 时才用来源顶替标题，免得标题位置空着
     if (!s.held.topic) card.appendChild(el('h2', 'title', '来自群岛上的某位居民'));
     card.appendChild(letterSheet({ topic: s.held.topic, body: s.held.body, fontId: s.held.fontId, signature: s.held.signature, heading: 'h2', stationery: s.held.stationery }));
+    appendReceivedStamp(card,s.held.receivedAt);
     card.appendChild(el('div', 'meta', '来自群岛上的某位居民'));
     card.appendChild(buttons([{ label: '收好', path: '/dismiss', style: 'seal' }]));
     return card;
   }
 
   function focusDeskArrival() {
-    if (!pendingDeskKey || document.hidden || document.getElementById('feedback-dialog').open) return;
+    if (!pendingDeskKey || document.hidden || document.getElementById('feedback-dialog').open || document.getElementById('tip-dialog').open || document.getElementById('star-consent-dialog').open) return;
     var entry = deskEntries.find(function (item) { return item.key === pendingDeskKey; });
     if (!entry) { pendingDeskKey = null; return; }
     pendingDeskKey = null;
@@ -588,18 +613,20 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       putCard(renderDraft(letterDraft, state), JSON.stringify(['letter-draft', letterDraft.at, letterDraft.topic, letterDraft.body]));
       shown += 1;
     }
+    var replyMatchesHeld = !!(replyDraft && !replyDraft.sendFailure && (!state.held || replyDraft.letterId === state.held.letterId));
     if (replyDraft) {
       putCard(renderDraft(replyDraft, state), JSON.stringify(['reply-draft', replyDraft.at, replyDraft.letterId, replyDraft.body]));
       shown += 1;
-      waiting = false;
-    } else if (waiting) {
+      if (replyMatchesHeld) waiting = false;
+    }
+    if (waiting && !replyMatchesHeld) {
       var card = el('div', 'card');
       card.appendChild(el('div', 'eyebrow', botName() + '正在写回信'));
       card.appendChild(el('p', 'empty', '写好后，回信草稿就会放到这里。'));
       stage.appendChild(card);
       shown += 1;
     }
-    if ((!replyDraft || replyDraft.letterId !== state.held?.letterId) && state.held) {
+    if (!replyMatchesHeld && state.held) {
       putCard(renderHeld(state), JSON.stringify(['held', state.held.letterId, state.held.caughtAt]));
       shown += 1;
     }
@@ -717,8 +744,9 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     document.getElementById('catch-label').textContent = (isBot ? '邀请 ' + name + ' 去打捞' : '我去海边捞一封')
       + (catchSeconds ? ' · ' + catchSeconds + '秒' : '');
     var active = state.wake && state.wake.active;
-    document.getElementById('write-button').disabled = busy || !!state.pendingAction || !!letterDraft || writeSeconds > 0 || (isBot && (!!active || !!state.held || !!state.replyDraft && !state.replyDraft.sendFailure));
-    document.getElementById('catch-button').disabled = busy || !!state.pendingAction || !!state.held || catchSeconds > 0 || (isBot && (!!active || !!letterDraft || !!state.replyDraft && !state.replyDraft.sendFailure));
+    var blockingActive = !!(active && !(active.phase === 'queued' && !active.manual));
+    document.getElementById('write-button').disabled = busy || !!state.pendingAction || !!letterDraft || writeSeconds > 0 || (isBot && (blockingActive || !!state.held || !!state.replyDraft && !state.replyDraft.sendFailure));
+    document.getElementById('catch-button').disabled = busy || !!state.pendingAction || !!state.held || catchSeconds > 0 || (isBot && (blockingActive || !!letterDraft || !!state.replyDraft && !state.replyDraft.sendFailure));
     document.getElementById('action-note').textContent = state.pendingAction
       ? '已请' + name + '写信，等候落笔…'
       : isBot ? '写信和打捞邀请各有一分钟间隔。' : '你捞到的信先给你看，等你邀请后再交给 ' + name + '。';
@@ -1023,12 +1051,12 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
 
   function refresh() {
     clearTimeout(timer);
-    if (document.hidden) { timer = setTimeout(refresh, 5000); return; }
+    if (document.hidden) { timer = setTimeout(refresh, 5000); return Promise.resolve(); }
     if (!appearanceStarted) { appearanceStarted = true; syncAppearance(); }
     refreshAnnouncement();
     refreshPapers();
     var sequence = ++refreshSequence;
-    return fontSnapshotHeaders().then(function (headers) { return fetch('/draft', { headers: headers }); }).then(function (res) { return res.json(); }).then(function (snapshot) {
+    return fontSnapshotHeaders().then(function (headers) { return fetch('/draft', { headers: headers }); }).then(function (res) { if (!res.ok) throw new Error('draft ' + res.status); return res.json(); }).then(function (snapshot) {
       if (sequence !== refreshSequence) return;
       if (window.bottleSound) window.bottleSound.snapshot(snapshot);
       state = snapshot;
@@ -1109,6 +1137,19 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var bounds = feedback.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeFeedback();
   });
+  var tipDialog = document.getElementById('tip-dialog');
+  var tipOpen = document.getElementById('tip-qr-open');
+  if (tipDialog && tipOpen) {
+    tipOpen.onclick = function () { if (!tipDialog.open) { tipDialog.showModal(); reveal(tipDialog); } };
+    document.getElementById('tip-close').onclick = closeTip;
+    tipDialog.addEventListener('cancel', function (event) { event.preventDefault(); closeTip(); });
+    tipDialog.addEventListener('close', function () { tipOpen.focus({ preventScroll: true }); focusDeskArrival(); });
+    tipDialog.addEventListener('click', function (event) {
+      if (event.target !== tipDialog) return;
+      var bounds = tipDialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeTip();
+    });
+  }
   setInterval(function () { if (state && !document.hidden) renderActionState(state.letterDraft); }, 1000);
   ${extrasScript}
   ${deviceDataScript}

@@ -365,3 +365,15 @@ it('rejects an oversized backup locally and respects panel unmount before upload
   expect(h.ctx.invoke).not.toHaveBeenCalledWith('data:begin',expect.anything());
   h.abort.abort();input.files=[{size:10}];input.onchange();expect(h.ctx.invoke).not.toHaveBeenCalled();
 });
+
+it('falls back to non-empty selectedId when host theme payload has theme=null and empty defaultScheme', async () => {
+  const view = {
+    getComputedStyle: () => ({ colorScheme: 'light', getPropertyValue: () => '#223344' }),
+    fetch: vi.fn(async () => ({ ok: true, json: async () => ({ theme: null, defaultScheme: '' }) })),
+  };
+  const ctx = { root: { ownerDocument: { documentElement: {}, defaultView: view } } };
+  const snap = await captureHostTheme(ctx);
+  expect(snap).not.toBeNull();
+  expect(snap.selectedId).toBe('unknown');
+  expect(snap.appearance).toBe('light');
+});

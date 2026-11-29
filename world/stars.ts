@@ -13,9 +13,9 @@ export class LetterStars {
   private revokeOnLoad = false;
   readonly file: string;
   constructor(dir: string) { this.file = join(dir, 'bottle-stars.json'); }
-  load(): void {
+  load(forceReload = false): void {
     // Do not overwrite an unsaved denial with stale authorization from disk.
-    if (this.dirty && this.loaded) {
+    if (!forceReload && this.dirty && this.loaded) {
       try { this.save(); } catch { return; }
     }
     this.records.clear();

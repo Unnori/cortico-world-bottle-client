@@ -310,6 +310,10 @@ export async function handlePage(
   }
   if (method === 'GET' && (route === '/icon.png' || route === '/favicon.ico'))
     return { status: 200, binary: { bytes: await readFile(new URL('./icon.png', import.meta.url)), mime: 'image/png' } };
+  if (method === 'GET' && route === '/tip-qr.jpg')
+    return { status: 200, binary: { bytes: await readFile(new URL('./tip-qr.jpg', import.meta.url)), mime: 'image/jpeg' } };
+  if (method === 'GET' && route === '/tip-sticker.png')
+    return { status: 200, binary: { bytes: await readFile(new URL('./tip-sticker.png', import.meta.url)), mime: 'image/png' } };
 
   if(method==='GET'&&route==='/host-theme')return {status:200,json:deps.hostTheme?.()??null};
   if (method === 'GET' && (route === '/' || route === '/theme')) {
@@ -333,7 +337,7 @@ export async function handlePage(
   if (method === 'GET' && route === '/archive/export') return deps.exportArchive ? {status:200,json:deps.exportArchive()} : {status:503,json:{ok:false}};
   if (method === 'POST' && route === '/archive/import') return {status:200,json:deps.importArchive?.(opts.body) ?? {ok:false,message:'导入暂不可用。'}};
   if (method === 'POST' && ['/note','/note/request','/note/rewrite','/note/read','/note/discard','/note/ack','/repost'].includes(route)) {
-    const b=opts.body as Record<string,unknown>|null;
+    const b=typeof opts.body==='object'&&opts.body!==null&&!Array.isArray(opts.body)?opts.body as Record<string,unknown>:null;
     const id=route==='/note/ack'||route==='/note/read'?b?.id:b?.letterId;
     if(typeof id!=='string'||!id||id.length>256||route.startsWith('/note')&&b&&'body' in b) return {status:400,json:{ok:false,message:'纸条正文只能由桌宠起草，页面不能填写或修改。'}};
     try { const result=route==='/note'?await deps.note?.(id):route==='/note/request'?await deps.requestNote?.(id,opts.surface??'page'):route==='/note/rewrite'?await deps.rewriteNote?.(id,opts.surface??'page'):route==='/note/read'?await deps.readNote?.(id):route==='/note/discard'?deps.discardNote?.(id):route==='/note/ack'?await deps.ackNote?.(id):await deps.repost?.(id);
@@ -372,7 +376,9 @@ export async function handlePage(
   }
 
   if (method === 'POST') {
-    const body = opts.body as Record<string, unknown> | null | undefined;
+    const body = typeof opts.body === 'object' && opts.body !== null && !Array.isArray(opts.body)
+      ? opts.body as Record<string, unknown>
+      : null;
     if (route === '/wake') {
       if (!deps.wakeControl || typeof body?.action !== 'string' || !['write', 'catch', 'remind'].includes(body.action) ||
         typeof body.command !== 'string' || !['pause', 'resume', 'interval'].includes(body.command))

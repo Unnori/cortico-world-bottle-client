@@ -162,7 +162,7 @@ export class BottleClient {
   notes(): Promise<import('../shared/contract.ts').NotesRes> { return this.call('GET', '/notes'); }
   note(letterId: string, body: string): Promise<import('../shared/contract.ts').NoteRes> { return this.call('POST', '/note', { letterId, body }); }
   ackNote(id: string): Promise<{ ok: true }> { return this.call('POST', '/note/ack', { id }); }
-  repost(letterId: string, body: string, topic?: string, stationery?: Stationery): Promise<import('../shared/contract.ts').RepostRes> {
+  repost(letterId: string, body: string, topic?: string, stationery?: Stationery): Promise<import('../shared/contract.ts').RepostResult> {
     return this.call('POST', '/repost', Object.assign({ letterId, body }, topic ? { topic } : null, stationery ? { stationery } : null));
   }
   readHeld(letterId: string): Promise<OkRes> { return this.call('POST', '/read', { letterId }); }

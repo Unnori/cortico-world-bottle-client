@@ -49,14 +49,21 @@ export interface LedgerReader {
 
 const MTIME_CACHE_MS = 5_000;
 
-function pickInt(value: unknown, fallback: number): number {
+function asFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  if (typeof value === 'string' && !value.trim()) return null;
   const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+  return Number.isFinite(n) ? n : null;
+}
+
+function pickInt(value: unknown, fallback: number): number {
+  const n = asFiniteNumber(value);
+  return n !== null && n >= 0 ? Math.floor(n) : fallback;
 }
 
 function pickFloat(value: unknown, fallback: number, min: number, max: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
+  const n = asFiniteNumber(value);
+  if (n === null) return fallback;
   return Math.min(max, Math.max(min, n));
 }
 
@@ -100,8 +107,12 @@ export function makeLedgerReader(path: string | null): LedgerReader {
       try {
         const mtime = statSync(path).mtimeMs;
         if (mtime !== stamp) {
+          const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('invalid ledger object');
+          }
           stamp = mtime;
-          cached = readLedgerFile(path);
+          cached = normalizeLedger(parsed);
         }
       } catch {
         // 文件被删掉了：沿用上一次的值，避免数字突然跳变

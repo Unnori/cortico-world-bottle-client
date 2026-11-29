@@ -130,6 +130,6 @@ export const stationeryStyles = `
     #bottle-mailbox .letter-sheet .letter { line-height:1.85; letter-spacing:0; }
     #bottle-mailbox .letter-sheet .letter-signature { margin-top:24px; }
     #bottle-mailbox .card:has(> .letter-sheet) { padding-left:12px; padding-right:12px; }
-    .card > :is(.eyebrow,.meta,.buttons,.hints,.hint) { margin-left:7px; margin-right:7px; }
+    .card > :is(.eyebrow,.meta,.actions,.hints,.hint) { margin-left:7px; margin-right:7px; }
   }
 `;

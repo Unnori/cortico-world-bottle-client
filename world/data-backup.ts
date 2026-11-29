@@ -123,35 +123,52 @@ export function captureBackup(dir:string,selected:DataCategory[]=Array.from(DATA
     const settings:Record<string,unknown>={};for(const key of ['bottle-appearance.json','bottle-host-theme.json','bottle-font-map.json']){const value=readDocumentFrom(db,key);if(value!==null&&((key.includes('font')&&selected.includes('fonts'))||(!key.includes('font')&&selected.includes('theme'))))settings[key]=safeSettings(key,value,selected);}
     if(selected.includes('preferences'))for(const row of db.prepare("SELECT key,json FROM local_documents WHERE key LIKE 'device:%'").all() as any[])settings[row.key]=validateDevice(JSON.parse(row.json));
     const slots=readDocumentFrom(db,'bottle-draft.json');
-    return {entries,settings,drafts:selected.includes('drafts')?[slots.letterDraft,slots.draft].filter(Boolean).map(d=>stripDraft(portableArt(d,doodles))):undefined};
+    const retainedDraftIds=new Set<string>(entries.flatMap(e=>e.kind==='received'&&Array.isArray(e.value.unsentReplies)?e.value.unsentReplies.map((r:any)=>String(r.draftId)):[]));
+    const exportDrafts=[slots.letterDraft,slots.draft&&!(slots.draft.sendFailure==='expired'&&slots.draft.draftId&&retainedDraftIds.has(slots.draft.draftId))?slots.draft:null].filter(Boolean);
+    return {entries,settings,drafts:selected.includes('drafts')?exportDrafts.map(d=>stripDraft(portableArt(d,doodles))):undefined};
   });
   return {format:'bottle-backup',version:1,createdAt:new Date().toISOString(),categories:selected,archive:{schemaVersion:2,exportedAt:new Date().toISOString(),entries:state.entries},drafts:state.drafts,settings:state.settings,assets:listAssets(dir).filter(a=>selected.includes(categoryForAsset(a.kind))).map(encodeAsset)};
 }
 function legacySource(raw:any):BackupDocument{
   if(raw.version!==1||!Array.isArray(raw.files)||raw.files.length>20000)throw Error('迁移备份格式不正确。');
-  const document:BackupDocument={format:'bottle-backup',version:1,createdAt:new Date().toISOString(),categories:Array.from(DATA_CATEGORIES),archive:{schemaVersion:2,exportedAt:new Date().toISOString(),entries:[]},settings:{},assets:[],drafts:[]};
+  const presentCategories=new Set<DataCategory>();
+  const document:BackupDocument={format:'bottle-backup',version:1,createdAt:new Date().toISOString(),categories:[],archive:{schemaVersion:2,exportedAt:new Date().toISOString(),entries:[]},settings:{},assets:[]};
   const paths=new Set<string>();
   for(const f of raw.files){if(!f||typeof f.path!=='string'||paths.has(f.path)||typeof f.data!=='string'||digest(Buffer.from(f.data,'base64'))!==f.sha256)throw Error('迁移备份校验失败。');paths.add(f.path);
     const bytes=Buffer.from(f.data,'base64');
     const source=LEGACY_DOCUMENTS.includes(f.path)?JSON.parse(bytes.toString()):undefined;
     if(source!==undefined)validateLegacyDocument(f.path,source);
     if(f.path==='bottle-letterbook.json'){
+      presentCategories.add('letters');presentCategories.add('system');
       const book=source;for(const [field,kind]of [['sent','sent'],['received','received'],['replies','reply']] as const)for(const value of book[field]??[])document.archive.entries.push({kind,value});
       if(book.held&&!document.archive.entries.some(e=>e.kind==='received'&&e.value.letterId===book.held.letterId))document.archive.entries.push({kind:'received',value:heldHistory(book.held)});
     }
-    else if(f.path==='bottle-notes.json')for(const value of JSON.parse(bytes.toString()).notes??[])document.archive.entries.push({kind:'note',value});
-    else if(f.path==='bottle-stars.json')for(const value of JSON.parse(bytes.toString()).stars??[])document.archive.entries.push({kind:'star',value:{letterId:value.letterId,starredAt:value.starredAt}});
-    else if(f.path==='bottle-draft.json'){const d=source,wrapped=d&&('draft' in d||'letterDraft' in d);document.drafts=wrapped?[d.draft,d.letterDraft].filter(Boolean):d?[d]:[];}
-    else if(['bottle-appearance.json','bottle-host-theme.json','bottle-font-map.json'].includes(f.path))document.settings[f.path]=JSON.parse(bytes.toString());
-    else if(/^bottle-(my-fonts|backgrounds)\/[a-f0-9]{64}\.(ttf|otf|woff2?|png|jpg|webp)$/.test(f.path))document.assets.push({kind:f.path.startsWith('bottle-my-fonts')?'font':'background',id:f.path.split('/')[1],name:f.path.split('/')[1],mime:'',data:f.data,sha256:f.sha256,metadata:{}});
+    else if(f.path==='bottle-notes.json'){presentCategories.add('notes');for(const value of JSON.parse(bytes.toString()).notes??[])document.archive.entries.push({kind:'note',value});}
+    else if(f.path==='bottle-stars.json'){presentCategories.add('stars');for(const value of JSON.parse(bytes.toString()).stars??[])document.archive.entries.push({kind:'star',value:{letterId:value.letterId,starredAt:value.starredAt}});}
+    else if(f.path==='bottle-draft.json'){
+      presentCategories.add('drafts');
+      const d=source,wrapped=d&&('draft' in d||'letterDraft' in d);
+      const normalize=(item:any,fallbackKind:'letter'|'reply')=>item?{...item,kind:item.kind??(typeof item.letterId==='string'&&item.letterId?'reply':fallbackKind),at:item.at??0}:null;
+      document.drafts=wrapped?[normalize(d.draft,'letter'),normalize(d.letterDraft,'letter')].filter(Boolean):d?[normalize(d,'letter')]:[];
+    }
+    else if(['bottle-appearance.json','bottle-host-theme.json','bottle-font-map.json'].includes(f.path)){
+      presentCategories.add(f.path==='bottle-font-map.json'?'fonts':'theme');
+      document.settings[f.path]=JSON.parse(bytes.toString());
+    }
+    else if(/^bottle-(my-fonts|backgrounds)\/[a-f0-9]{64}\.(ttf|otf|woff2?|png|jpg|webp)$/.test(f.path)){
+      const isFont=f.path.startsWith('bottle-my-fonts');
+      presentCategories.add(isFont?'fonts':'theme');
+      document.assets.push({kind:isFont?'font':'background',id:f.path.split('/')[1],name:f.path.split('/')[1],mime:'',data:f.data,sha256:f.sha256,metadata:{}});
+    }
     else if(!['bottle-id.json','bottle-state.json','bottle-wake.json','bottle-font-catalog.json'].includes(f.path))throw Error('迁移备份包含未知路径。');
   }
+  document.categories=presentCategories.size?DATA_CATEGORIES.filter(c=>presentCategories.has(c)):['letters'];
   return document;
 }
 export function parseBackup(raw:unknown):BackupDocument {
   let v=raw as any;
   if(v?.format==='bottle-legacy-source')v=legacySource(v);
-  if(v?.schemaVersion===1||v?.schemaVersion===2){const archive=parseArchive(v);return {format:'bottle-backup',version:1,createdAt:archive.exportedAt,categories:['letters','system','notes','stars'],archive,settings:{},assets:[]};}
+  if(v?.schemaVersion===1||v?.schemaVersion===2){const archive=parseArchive(v);return {format:'bottle-backup',version:1,createdAt:archive.exportedAt,categories:v.schemaVersion===2?['letters','system','notes','stars']:['letters','system','stars'],archive,settings:{},assets:[]};}
   if(v?.format!=='bottle-backup'||v.version!==1||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt)))throw Error('这不是支持的漂流瓶备份文件。');
   const selected=categories(v.categories),archive=parseArchive(v.archive);
   if(archive.entries.some(e=>!allowedEntry(e.kind,e.value,selected)))throw Error('备份条目与所选类别不一致。');
@@ -162,7 +179,7 @@ export function parseBackup(raw:unknown):BackupDocument {
   const doodles=new Map<string,string>(assets.filter(a=>a.kind==='doodle').map(a=>[a.id,Buffer.from(a.data,'base64').toString('utf8')]));
   for(const entry of archive.entries)if(['sent','received','reply'].includes(entry.kind))entry.value=portableArt(entry.value,doodles);
   if(v.drafts!==undefined&&(!selected.includes('drafts')||!Array.isArray(v.drafts)||v.drafts.length>2))throw Error('草稿清单不正确。');
-  const drafts=v.drafts?.map((draft:unknown)=>stripDraft(portableArt(draft,doodles)));if(drafts&&new Set(drafts.map((d:any)=>d.kind)).size!==drafts.length)throw Error('草稿槽重复。');
+  const drafts=v.drafts?.map((draft:unknown)=>portableArt(stripDraft(draft),doodles));if(drafts&&new Set(drafts.map((d:any)=>d.kind)).size!==drafts.length)throw Error('草稿槽重复。');
   const ids=new Set<string>();for(const e of archive.entries){const key=e.kind+':'+(e.kind==='note'?e.value.id:e.value.letterId);if(ids.has(key))throw Error('备份中有重复记录。');ids.add(key);}
   return {format:'bottle-backup',version:1,createdAt:v.createdAt,categories:selected,archive,drafts,settings,assets};
 }
@@ -175,6 +192,7 @@ async function unpack(bytes:Buffer):Promise<BackupDocument>{
 export class DataBackupManager {
   private epoch=0;
   private transfers=new Map<string,Transfer>();private previews=new Map<string,Preview>();
+  private confirming:{id:string;work:Promise<unknown>}|null=null;
   constructor(private readonly dir:string,private readonly hooks:BackupHooks={},private readonly now=Date.now){
     // A crashed process cannot keep staged bodies forever. Only remove our exact stale filenames.
     const folder=join(dir,'bottle-transfers');try{for(const name of readdirSync(folder))if(/^[a-f0-9-]{36}\.(upload|download)$/.test(name)){const path=join(folder,name),stat=lstatSync(path);if(stat.isFile()&&!stat.isSymbolicLink()&&stat.mtimeMs<this.now()-86400000)try{unlinkSync(path);}catch{}}}catch{}
@@ -204,19 +222,25 @@ export class DataBackupManager {
   }
   async confirm(input:any):Promise<unknown>{
     this.prune();const preview=this.previews.get(input?.id);if(!preview)throw Error('比较已过期，请重新选择备份。');if(preview.done)return preview.done;
+    if(this.confirming){if(this.confirming.id===input.id)return this.confirming.work;throw Error('正在执行导入，请稍候。');}
     if(!['merge','replace'].includes(input.mode)||typeof input.backup!=='boolean')throw Error('请选择合并或替换，并确认是否先备份。');
     if(this.hooks.busy?.())throw Error('有信件正在处理，请稍后重新比较再导入。');
     if(localRevision(this.dir)!==preview.revision)throw Error('本机数据刚刚有变化，请重新比较，尚未覆盖。');
     const document=preview.document,selected=document.categories;
     const slots=readSetting(this.dir,'letterDraft')||readSetting(this.dir,'replyDraft');
     if(input.mode==='replace'&&selected.includes('drafts')&&slots)throw Error('本机仍有待处理草稿，请先处理原稿，或使用合并保留本机草稿。');
-    const epoch=this.epoch;let backup:string|undefined;
-    if(input.mode==='replace'&&input.backup){const bytes=await encodeBackup(captureBackup(this.dir,selected),BACKUP_EXPANDED_MAX);if(epoch!==this.epoch)throw Error('扩展已停止，没有替换数据。');backup=saveLocalBackup(this.dir,bytes,'replace');}
-    if(this.hooks.busy?.()||localRevision(this.dir)!==preview.revision)throw Error('本机数据刚刚有变化，请重新比较。已生成的备份仍可下载。');
-    this.hooks.beforeRestore?.();
-    localTransaction(this.dir,db=>applyDocument(db,document,input.mode,this.hooks.protectedIds?.()??[]));
-    preview.done={ok:true,message:input.mode==='replace'?'已替换所选类别；正在处理的信件和寄送记录已保留。':'已合并备份，本机已有记录优先。',backup};
-    this.hooks.afterRestore?.();return preview.done;
+    const epoch=this.epoch;
+    const work=(async()=>{
+      let backup:string|undefined;
+      if(input.mode==='replace'&&input.backup){const bytes=await encodeBackup(captureBackup(this.dir,selected),BACKUP_EXPANDED_MAX);if(epoch!==this.epoch)throw Error('扩展已停止，没有替换数据。');backup=saveLocalBackup(this.dir,bytes,'replace');}
+      if(this.hooks.busy?.()||localRevision(this.dir)!==preview.revision)throw Error('本机数据刚刚有变化，请重新比较。已生成的备份仍可下载。');
+      this.hooks.beforeRestore?.();
+      localTransaction(this.dir,db=>applyDocument(db,document,input.mode,this.hooks.protectedIds?.()??[]));
+      preview.done={ok:true,message:input.mode==='replace'?'已替换所选类别；正在处理的信件和寄送记录已保留。':'已合并备份，本机已有记录优先。',backup};
+      this.hooks.afterRestore?.();return preview.done;
+    })().finally(()=>{if(this.confirming?.work===work)this.confirming=null;});
+    this.confirming={id:input.id,work};
+    return work;
   }
   backup(input:any):unknown{return this.downloadable(readLocalBackup(this.dir,input?.id),input.id);}
   removeBackup(input:any):unknown{deleteLocalBackup(this.dir,input?.id);return {ok:true};}
@@ -254,13 +278,15 @@ function applyDocument(db:DatabaseSync,document:BackupDocument,mode:'merge'|'rep
     replaceRows(db,bucket,rows,idKey);
   }
   if(mode==='replace'&&selected.includes('notes')){const ids=new Set(document.archive.entries.filter(e=>e.kind==='note').map(e=>e.value.id));replaceRows(db,'forgotten',recordRows(db,'forgotten').filter(n=>!ids.has(n.id)),'id');}
-  if(selected.includes('drafts'))for(const d of document.drafts??[]){const value=stripDraft(d),key=value.kind==='letter'?'letterDraft':'replyDraft';if(readSettingRaw(db,key))continue;value.draftId=randomUUID();value.revision=1;
+  if(selected.includes('drafts'))for(const d of document.drafts??[]){const value=stripDraft(d),key=value.kind==='letter'?'letterDraft':'replyDraft';value.draftId=randomUUID();value.revision=1;
     if(value.kind==='reply'){
       // Restored replies never reclaim a remote window. Keep expressions under their original letter.
       const received=recordRows(db,'received'),record=received.find(r=>r.letterId===value.letterId);
-      if(record){record.unsentReplies??=[];record.unsentReplies.push({draftId:value.draftId,body:value.body,at:value.at,...(value.stationery?{stationery:value.stationery}:{})});replaceRows(db,'received',received);}
-      else{writeDocumentTo(db,'bottle-draft.json',{...readDocumentFrom(db,'bottle-draft.json'),draft:value});}
-    }else writeDocumentTo(db,'bottle-draft.json',{...readDocumentFrom(db,'bottle-draft.json'),letterDraft:value});
+      if(record){
+        const duplicate=(record.unsentReplies??[]).some((r:any)=>r.body===value.body&&r.at===value.at&&JSON.stringify(r.stationery??null)===JSON.stringify(value.stationery??null));
+        if(!duplicate){record.unsentReplies??=[];record.unsentReplies.push({draftId:value.draftId,body:value.body,at:value.at,...(value.stationery?{stationery:value.stationery}:{})});replaceRows(db,'received',received);}
+      }else if(!readSettingRaw(db,key)){writeDocumentTo(db,'bottle-draft.json',{...readDocumentFrom(db,'bottle-draft.json'),draft:value});}
+    }else if(!readSettingRaw(db,key)){writeDocumentTo(db,'bottle-draft.json',{...readDocumentFrom(db,'bottle-draft.json'),letterDraft:value});}
   }
   if(mode==='replace'){
     if(selected.includes('preferences'))db.exec("DELETE FROM local_documents WHERE key LIKE 'device:%'");

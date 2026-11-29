@@ -100,6 +100,9 @@ export class CardHost {
         '-Data', this.data, '-Base', spec.base,
       ], {windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']});
     } catch (error) {
+      if (old) this.cards.set(spec.key, old); else this.cards.delete(spec.key);
+      if (this.cards.size > 0) this.save();
+      else for (const path of [this.data, this.data + '.tmp']) { try { rmSync(path, {force: true}); } catch { /* Best effort rollback. */ } }
       this.opts.log?.('card spawn failed: ' + (error instanceof Error ? error.message : 'unknown'));
       return false;
     }

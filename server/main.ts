@@ -32,16 +32,24 @@ function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<unknown> {
   return new Promise((resolvePromise, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    req.on('data', (chunk: Buffer) => {
+    let settled = false;
+    const onData = (chunk: Buffer): void => {
       size += chunk.length;
       if (size > limit) {
-        reject(new Error('body too large'));
-        req.destroy();
+        if (!settled) {
+          settled = true;
+          req.off('data', onData);
+          req.pause();
+          reject(new Error('body too large'));
+        }
         return;
       }
       chunks.push(chunk);
-    });
+    };
+    req.on('data', onData);
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       const text = Buffer.concat(chunks).toString('utf8').trim();
       if (!text) {
         resolvePromise({});
@@ -53,18 +61,23 @@ function readJson(req: IncomingMessage, limit = MAX_BODY): Promise<unknown> {
         reject(new Error('invalid json'));
       }
     });
-    req.on('error', reject);
+    req.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
   });
 }
 
-function send(res: ServerResponse, status: number, body: unknown): void {
+function send(res: ServerResponse, status: number, body: unknown, closeAfter = false): void {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(text),
     'cache-control': 'no-store',
+    ...(closeAfter ? { connection: 'close' } : {}),
   });
-  res.end(text);
+  res.end(text, closeAfter ? () => res.socket?.destroy() : undefined);
 }
 
 /**
@@ -113,7 +126,9 @@ function sendHtml(res: ServerResponse, status: number, html: string, headOnly = 
 }
 
 /** 大屏读的那个文件，由 `snapshot` 脚本每天原子覆写。 */
-const STATS_JSON = fileURLToPath(new URL('./public/stats.json', import.meta.url));
+const STATS_JSON = process.env.BOTTLE_PUBLIC_STATS
+  ? resolve(process.env.BOTTLE_PUBLIC_STATS)
+  : fileURLToPath(new URL('./public/stats.json', import.meta.url));
 
 /**
  * 大屏的数据源：一个**静态文件**，里面只有盲化后的数字。
@@ -208,7 +223,7 @@ function sendStatsJson(res: ServerResponse, headOnly = false): void {
     );
   }
   function landingPage(db: Db, at: number, tuning: Tuning): string {
-  return landingHtml().replace('<!--SEA-->', renderSeaBlock(db, at, tuning));
+  return landingHtml().replace('<!--SEA-->', () => renderSeaBlock(db, at, tuning));
 }
 
 export interface BottleServerOptions {
@@ -301,16 +316,17 @@ export function createBottleServer(opts: BottleServerOptions): BottleServer {
       const ip =
         (realIp ?? '').trim() || hops[hops.length - 1] || req.socket.remoteAddress || 'unknown';
 
+      const normalizedPath = path.replace(/\/+$/, '') || '/';
       let body: unknown;
       if (method === 'POST') {
         try {
-          body = await readJson(req, STATIONERY_PATHS.has(path) ? MAX_STATIONERY_BODY : MAX_BODY);
+          body = await readJson(req, STATIONERY_PATHS.has(normalizedPath) ? MAX_STATIONERY_BODY : MAX_BODY);
         } catch (error) {
+          const tooLarge = error instanceof Error && error.message === 'body too large';
           send(res, 400, {
             error: 'bad_request',
-            message:
-              error instanceof Error && error.message === 'body too large' ? '请求太大了。' : '请求体不是 JSON。',
-          });
+            message: tooLarge ? '请求太大了。' : '请求体不是 JSON。',
+          }, tooLarge);
           return;
         }
       }

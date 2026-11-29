@@ -34,7 +34,7 @@ function Start-BottleSound($Settings) {
         }
       } catch { Stop-BottleSound }
     })
-    $script:soundPlayer.Add_MediaOpened({ $script:soundPlayer.Play(); $script:soundTimer.Start() })
+    $script:soundPlayer.Add_MediaOpened({ try { if ($script:soundPlayer) { $script:soundPlayer.Play(); if ($script:soundTimer) { $script:soundTimer.Start() } } } catch { Stop-BottleSound } })
     $script:soundPlayer.Add_MediaEnded({ Stop-BottleSound })
     $script:soundPlayer.Add_MediaFailed({ Stop-BottleSound })
     $script:soundPlayer.Open([Uri]::new($file))

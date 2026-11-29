@@ -85,19 +85,20 @@ export async function startLanServer(deps: PageDeps, opts: {
   publicOrigin(opts.advertised ?? ''); // Validate before opening a socket.
   const shared = pageHandler(deps, opts.log, true);
   let urls: string[] = [], allowedHosts = new Set<string>(), cookieName = '';
-  const reply = (res: ServerResponse, status: number, message: string): void => {
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok: false, message }));
+  const reply = (res: ServerResponse, status: number, message: string, ok = false): void => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ ok, message }));
   };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('referrer-policy', 'no-referrer');
     res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('x-frame-options', 'DENY');
-    if (!req.headers.host || !allowedHosts.has(req.headers.host.toLowerCase())) { req.resume(); reply(res, 421, '请使用信箱页列出的访问地址。'); return; }
+    const host = (req.headers.host ?? '').toLowerCase();
+    if (!host || !allowedHosts.has(host)) { req.resume(); reply(res, 421, '请使用信箱页列出的访问地址。'); return; }
     const route = (req.url ?? '/').split('?')[0];
     const method = req.method ?? 'GET';
     const origin = req.headers.origin;
-    const sameOrigin = origin === `http://${req.headers.host}` || urls.some(url => new URL(url).origin === origin && new URL(url).host === req.headers.host);
+    const sameOrigin = origin === `http://${host}` || urls.some(url => new URL(url).origin === origin && new URL(url).host === host);
     if (method !== 'GET' && method !== 'HEAD' && (req.headers['x-bottle'] !== '1' || !sameOrigin)) {
       req.resume(); reply(res, 403, '请在已配对的信箱页操作。'); return;
     }
@@ -113,7 +114,7 @@ export async function startLanServer(deps: PageDeps, opts: {
         if (!opts.pairing.accepts(token)) { reply(res, 401, '配对令牌无效，请重新扫码。'); return; }
         const secure = origin?.startsWith('https://') ? '; Secure' : '';
         res.setHeader('set-cookie', `${cookieName}=${opts.pairing.issue()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${YEAR}${secure}`);
-        reply(res, 200, '已配对。');
+        reply(res, 200, '已配对。', true);
       }).catch(() => { if (!res.headersSent) reply(res, 500, '配对暂时不可用。'); });
       return;
     }

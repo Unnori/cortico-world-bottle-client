@@ -92,13 +92,16 @@ export class NoteCache {
   get(id:string):LocalNote|undefined{this.prune();const note=this.records.get(id);return note?{...note}:undefined;}
   read(id:string):void {
     const note=this.records.get(id);if(!note)return;
-    if(!note.readAt)note.readAt=this.now();this.save();
+    const previous=note.readAt;
+    if(!note.readAt)note.readAt=this.now();
+    try{this.save();}catch(error){if(previous===undefined)delete note.readAt;else note.readAt=previous;throw error;}
   }
   forget(letterId?:string):void {
+    const previousRecords=new Map(this.records),previousForgotten=new Map(this.forgotten);
     for(const [id,note] of this.records){if(letterId&&note.letterId!==letterId)continue;
       if(note.direction!=='sent')this.forgotten.set(id,{id,letterId:note.letterId,expiresAt:note.expiresAt});this.records.delete(id);
     }
-    this.prune();this.save();
+    try{this.prune();this.save();}catch(error){this.records=previousRecords;this.forgotten=previousForgotten;throw error;}
   }
   prune():void {
     let changed=false;

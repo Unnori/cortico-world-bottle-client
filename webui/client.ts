@@ -42,7 +42,8 @@ export async function captureHostTheme(ctx:WebUiPanelContext) {
   if(!Object.keys(palette).length)throw new Error('Host colors unavailable');
   const scheme=style.colorScheme.trim();
   const appearance=scheme==='dark'||scheme==='light'?scheme:theme.mode==='dark'||theme.mode==='light'?theme.mode:view.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
-  return {selectedId:theme.selectedId??payload.defaultScheme??'unknown',appearance,palette,at:Date.now(),hostVersion:payload.hostVersion??'unknown'};
+  const selectedId=(typeof theme.selectedId==='string'&&theme.selectedId.trim())||(typeof payload.defaultScheme==='string'&&payload.defaultScheme.trim())||'unknown';
+  return {selectedId,appearance,palette,at:Date.now(),hostVersion:payload.hostVersion??'unknown'};
 }
 
 export async function mountMailbox(ctx: WebUiPanelContext): Promise<void> {

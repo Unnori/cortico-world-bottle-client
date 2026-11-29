@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import QRCode from 'qrcode';
 
 export const FEEDBACK_FORM_URL = 'https://docs.qq.com/form/page/DZm5DZ3d4V2JiUmt2';
+export const FEEDBACK_WALL_URL = 'https://bottle.sqnori.com/notes/#feedback-wall';
+export const POSTSCRIPT_URL = 'https://bottle.sqnori.com/notes/#postscript';
 // Read this extension's installed manifest, independently of the host/data directory.
 export const WORLD_VERSION: string = (() => {
   try {

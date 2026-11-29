@@ -182,8 +182,15 @@ export class WakeScheduler {
     const task = this.state.active;
     if (!task || task.id !== id || task.phase !== 'queued') return false;
     if (!eligible || (task.manual ? this.state.lanes[task.action].paused || this.state.lanes[task.action].declined : this.blocked(task.action))) { this.finish('cancelled', 'conditions_changed'); return false; }
-    if(task.action==='remind' && this.state.lanes.remind.lastDeliveredAt &&
-      this.now()-this.state.lanes.remind.lastDeliveredAt!<this.validInterval(this.state.lanes.remind.intervalHours,'remind')*HOUR)return false;
+    if(task.action==='remind' && this.state.lanes.remind.lastDeliveredAt){
+      const minNext = this.state.lanes.remind.lastDeliveredAt + this.validInterval(this.state.lanes.remind.intervalHours,'remind')*HOUR;
+      if(this.now() < minNext){
+        this.finish('cancelled','conditions_changed');
+        this.state.lanes.remind.nextAt = Math.max(this.state.lanes.remind.nextAt ?? 0, minNext);
+        this.save();
+        return false;
+      }
+    }
     task.phase = 'rendered'; task.attempts += 1; task.dueAt = this.now() + 10 * 60_000;
     if(task.action!=='remind') {
       this.state.lastInviteAt = this.now();

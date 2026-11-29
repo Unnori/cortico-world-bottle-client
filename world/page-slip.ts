@@ -7,10 +7,10 @@
 
 export const slipGeometry = `
   /* The note is its own stationery: a small, warm sheet with a folded corner. */
-  .paper-slip { --slip-stock:linear-gradient(178deg,#fff9dc 0%,#fdf1c4 100%); --slip-tape:#ffe28966; --slip-ink:#5a4520; --slip-fold:22px;
+  .paper-slip { --slip-tape:#ffe28966; --slip-fold:22px;
     position:relative; box-sizing:border-box; display:flex; flex-direction:column; gap:10px; max-width:400px; margin:24px 0 4px;
     padding:20px 22px calc(18px + var(--slip-fold) * .35) 22px; border:1px solid #e7d69f;
-    border-radius:3px 3px 3px 12px; background:var(--slip-stock); color:var(--slip-ink);
+    border-radius:3px 3px 3px 12px; background:var(--slip-stock,linear-gradient(178deg,#fff9dc 0%,#fdf1c4 100%)); color:var(--slip-ink,#5a4520);
     box-shadow:0 14px 22px -18px #5a4520, 0 2px 0 #ffffff8c inset;
     font:15px/1.75 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
   .paper-slip::before { content:''; position:absolute; top:-9px; left:50%; width:74px; height:18px; margin-left:-37px;
@@ -18,7 +18,7 @@ export const slipGeometry = `
     border-left:1px solid #ffffff66; border-right:1px solid #ffffff66; transform:rotate(-2.2deg); pointer-events:none; }
   .paper-slip::after { content:''; position:absolute; right:0; bottom:0; width:var(--slip-fold); height:var(--slip-fold);
     border-radius:0 0 12px 0;
-    background:linear-gradient(225deg,#f1dda2 0 49%,transparent 50%), linear-gradient(45deg,transparent 49%,#d9c384 50%);
+    background:linear-gradient(225deg,var(--slip-fold-color,#f1dda2) 0 49%,transparent 50%), linear-gradient(45deg,transparent 49%,#d9c384 50%);
     box-shadow:-2px -2px 6px -4px #5a452055; pointer-events:none; }
   .paper-slip > * { position:relative; z-index:1; }
   .paper-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }

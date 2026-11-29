@@ -128,7 +128,10 @@ export class SeedStore {
       } catch {
         errors.push(`${name}：读不了，保留上一版`);
         const old = this.byFile.get(name);
-        if (old) nextByFile.set(name, old);
+        if (old) {
+          nextByFile.set(name, old);
+          for (const seed of old) seen.add(seed.id);
+        }
         continue;
       }
 
@@ -139,7 +142,10 @@ export class SeedStore {
         // git pull 拉到一半、手滑写坏 JSON，都不该让海里的种子凭空消失
         errors.push(`${name}：JSON 解析失败，保留上一版`);
         const old = this.byFile.get(name);
-        if (old) nextByFile.set(name, old);
+        if (old) {
+          nextByFile.set(name, old);
+          for (const seed of old) seen.add(seed.id);
+        }
         continue;
       }
 

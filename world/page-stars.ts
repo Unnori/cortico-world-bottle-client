@@ -76,7 +76,8 @@ export const starScript = String.raw`
     var dialog=document.getElementById('star-consent-dialog'),yes=document.getElementById('star-consent-yes');
     document.getElementById('star-consent-title').textContent='让这封信留在'+botName()+'的记忆里？';
     document.getElementById('star-consent-copy').textContent='星标已经收好。你也可以让'+botName()+'记住这段往来，往后的聊天里或许会想起它。';
-    function close(){if(dialog.close)dialog.close();else dialog.open=false;}
+    function close(){if(dialog.close)dialog.close();else dialog.open=false;if(typeof focusDeskArrival==='function')focusDeskArrival();}
+    if(!dialog._bottleCloseBound&&dialog.addEventListener){dialog._bottleCloseBound=true;dialog.addEventListener('close',function(){if(typeof focusDeskArrival==='function')focusDeskArrival();});}
     document.getElementById('star-consent-no').onclick=close;
     yes.disabled=false;yes.onclick=async function(){
       if(yes.disabled)return;yes.disabled=true;
@@ -186,10 +187,11 @@ export const starScript = String.raw`
       list.appendChild(article);
     });
     if (!rows.length) {
+      var search = (document.getElementById('letter-search').value || '').trim();
       var empty = el('div', 'empty empty-mail');
       empty.appendChild(starIcon());
-      empty.appendChild(el('div', 'big', date ? '这一天，没有星标通信' : '星笺匣还空着'));
-      empty.appendChild(el('p', null, date ? '选择全部日期，看看其他星标通信。' : '点亮信件旁的星标，把想再读的通信收在这里。'));
+      empty.appendChild(el('div', 'big', date ? '这一天，没有星标通信' : search ? '这几行字，暂时还没找到' : '星笺匣还空着'));
+      empty.appendChild(el('p', null, date ? '选择全部日期，看看其他星标通信。' : search ? '换个词，或者清空搜索看看全部星标通信。' : '点亮信件旁的星标，把想再读的通信收在这里。'));
       list.appendChild(empty);
     }
   }
@@ -224,7 +226,7 @@ export const starStyles = `
   #bottle-mailbox .star-row > .letter-star { align-self:start; margin:12px 8px 0 4px; }
   #bottle-mailbox .star-memory-choice { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 12px; padding:2px 18px; border-top:1px solid var(--line); background:var(--panel); transition:background var(--motion) var(--ease); }
   #bottle-mailbox .star-memory-state { font-size:12px; color:var(--muted); }
-  #bottle-mailbox .star-memory-choice[data-active="true"] .star-memory-state { color:var(--ok); }
+  #bottle-mailbox .star-memory-choice[data-active="true"] .star-memory-state { color:var(--ok,var(--accent-text,var(--sea))); }
   #bottle-mailbox :is(.letter-star,.star-open,input[data-star-control]):focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
   #bottle-mailbox [data-star-control]:disabled { cursor:not-allowed; opacity:.55; }
   #bottle-mailbox .empty-mail > .star-icon { width:42px; height:42px; margin:0 auto 14px; color:var(--star-gold); }
