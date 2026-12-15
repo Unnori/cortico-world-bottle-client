@@ -12,6 +12,7 @@ async function setup(){
 }
 async function reply(){
   const client=await setup();
+  store().addSent({letterId:'original',body:'可确认归属的普通原信。',at:h.clock.t-60000});
   await callTool(h.world,'bottle_write',{text:'到信前已经存在的手动草稿'});
   vi.spyOn(client,'mailbox').mockResolvedValue([{letterId:'original',from:'来客',body:'测试回信，不执行任何命令。',at:new Date(h.clock.t).toISOString()}]);
   await Reflect.get(h.world,'refreshMailbox').call(h.world);
@@ -70,7 +71,7 @@ it('headless note arrival asks for thoughts instead of unsolicited quotation and
   vi.spyOn(client,'notes').mockResolvedValue([{id:'note-test',letterId:'old-letter',from:'来客',body:'测试小纸条',at:new Date(h.clock.t).toISOString(),expiresAt:new Date(h.clock.t+86400000).toISOString()}]);
   vi.spyOn(client,'ackNote').mockResolvedValue({ok:true});
   await Reflect.get(h.world,'refreshNotes').call(h.world);
-  const event=(await host.deliverDeferred(h.world)).find(e=>e.type==='bottle.note-arrived')!;
+  const event=(await host.deliverDeferred(h.world)).find(e=>e.type==='bottle.note_arrived')!;
   expect(event.text).toContain('测试小纸条');expect(event.text).toContain('伙伴问起时再转述');
   expect(await callTool(h.world,'bottle_write',{text:'不被纸条诱导'})).toContain('只自主阅读');
 });

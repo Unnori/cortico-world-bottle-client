@@ -26,18 +26,24 @@ export { pageHtml } from './page-view.ts';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AnnouncementSummary, Quota } from '../shared/contract.ts';
+import type { Language } from 'cortico/core/language.ts';
+import { isLanguagePreference, type LanguagePreference } from './language-pref.ts';
+import { buildMailboxI18nBundle, type MailboxI18nBundle } from './locales/index.ts';
+import type { TranslationView } from './translations.ts';
 import type { WakeAction, WakeState } from './wake.ts';
 import { WAKE_POLICIES } from './wake-policy.ts';
-import type { SoftHint } from '../shared/hints.ts';
+import type { SoftHint } from './hints.ts';
 
 export type Surface = 'card' | 'page' | 'remote';
 
 export interface PageDraftView {
-  status?:import('../shared/draft-status.ts').DraftStatus;
+  shelved?:true;
+  status?:import('./draft-status.ts').DraftStatus;
   source?: {kind:'bridge';name:string};
   draftId?: string; revision?: number; sendPolicy?: 'manual' | 'delayed';
   autoSendAt?:number;
   autoSendPending?:boolean;
+  deliveryLocked?:'pending'|'confirmed';
   sendFailure?:'expired';
   at?: number;
   topic?: string;
@@ -45,6 +51,8 @@ export interface PageDraftView {
   body: string;
   letterId?: string;
   chars: number;
+  rawChars?: number;
+  textLimitV?: 1 | 2;
   hints: SoftHint[];
   stationery?: import('../shared/contract.ts').Stationery;
 }
@@ -58,6 +66,10 @@ export interface PageHeldView {
   from: string;
   body: string;
   hoursLeft: number;
+  offshore?: true;
+  windowUntil?: number;
+  protectedUntil?: number;
+  settling?: true;
   /** 海边邮局的种子信：寄不出去，只能收好（§13.7）。 */
   seed?: boolean;
   /** 这一封的字已经没了，只剩「珍藏」。 */
@@ -66,9 +78,11 @@ export interface PageHeldView {
   topic?: string;
   stationery?: import('../shared/contract.ts').Stationery;
   stationeryRejected?: true;
+  translations?: Readonly<Record<string, TranslationView>>;
 }
 
 export interface PageReplyView {
+  private?:true;
   receivedAt?:number;
   fontId?: string;
   readCount?: number;
@@ -77,12 +91,19 @@ export interface PageReplyView {
   at: string;
   stationery?: import('../shared/contract.ts').Stationery;
   stationeryRejected?: true;
+  translations?: Readonly<Record<string, TranslationView>>;
 }
 
-/** 我写出去的这封信现在在哪：还在漂 / 被人捡起 / 海啸丢了 / 裂了 / 已经收到回信。 */
-export type PageSentState = 'drifting' | 'picked' | 'tsunami' | 'sunk' | 'replied';
+/** Only a locally saved copy is `replied`. Family-level evidence never creates an empty reply. */
+export type PageSentState = 'drifting' | 'picked' | 'tsunami' | 'sunk' | 'replied'
+  | 'landing' | 'saveFailed' | 'landed' | 'unconfirmed' | 'answered' | 'unknown';
 
 export interface PageSentView {
+  repost?:import('./original.ts').RepostView;
+  lossUnknown?:true;
+  unsigned?:true;
+  downgraded?:true;
+  private?: true;
   topic?: string;
   letterId: string;
   body: string;
@@ -92,7 +113,7 @@ export interface PageSentView {
   stationery?: import('../shared/contract.ts').Stationery;
 }
 
-export type PageOutcome = 'caught' | 'replied' | 'dismissed' | 'sank' | 'expired' | 'kept';
+export type PageOutcome = 'caught' | 'replied' | 'dismissed' | 'returned' | 'sank' | 'expired' | 'kept';
 
 export interface PageReceivedView {
   receivedAt?:number;
@@ -113,9 +134,13 @@ export interface PageReceivedView {
   stationeryRejected?: true;
   myReplyStationery?: import('../shared/contract.ts').Stationery;
   myReplyStationeryRejected?: true;
+  translations?: Readonly<Record<string, TranslationView>>;
 }
 
 export interface PageSnapshot {
+  personalView?:string;
+  tideReminder?:'waiting'|'ready';
+  replySaveFailed?:true;
   noteRewriting?: boolean;
   noteDraft?: { letterId:string; body:string; at:number } | null;
   stars?: PageStarView[];
@@ -145,7 +170,9 @@ export interface PageSnapshot {
   quota: Quota | null;
   online: boolean;
   announcement?: AnnouncementSummary | null;
-  tideOut?: { text: string; until: string | null } | null;
+  tideOut?: { text: string; i18n?: Readonly<Record<string, string>>; until: string | null } | null;
+  textLimitV?: 1 | 2;
+  translationCapabilities?: { cognition: boolean; byok: boolean; petBusy: boolean };
   pendingAction?: 'write' | 'catch' | null;
   /**
    * 今天还能不能回信。
@@ -179,17 +206,25 @@ export interface PageResult {
 }
 
 export interface PageDeps {
+  desk?(body:Record<string,unknown>):Promise<PageResult>;
+  personal?(input:Record<string,unknown>,surface:Surface,device?:string):Promise<unknown>;
   hostTheme?():import('./host-theme.ts').HostThemeSnapshot|null;
+  i18n?(acceptLanguage?: string, explicitLang?: string): MailboxI18nBundle;
+  setLanguage?(preference: LanguagePreference): MailboxI18nBundle;
+  resolveLanguage?(acceptLanguage?: string): Language;
+  translatePet?(input: { letterId: string; part: string; targetLang: string }): Promise<PageResult>;
+  translateQuiet?(input: { letterId: string; part: string; targetLang: string; channel?:'cognition'|'byok' }): Promise<PageResult & { translation?: TranslationView }>;
+  cacheTranslation?(input: { letterId: string; part: string; targetLang: string; title?: string; body: string }): Promise<PageResult>;
   bridge?: BridgeDeps;
-  notes?(): Promise<Array<import('./note-cache.ts').LocalNote & {read:boolean}>>;
+  notes?(surface?:Surface): Promise<Array<import('./note-cache.ts').LocalNote & { read: boolean; translations?: Readonly<Record<string, TranslationView>> }>>;
   readNote?(id:string):Promise<PageResult>;
-  ackNote?(id:string): Promise<PageResult>;
-  note?(id:string): Promise<PageResult>;
+  ackNote?(id:string,surface?:Surface): Promise<PageResult>;
+  note?(id:string,surface?:Surface): Promise<PageResult>;
   requestNote?(id:string,surface:Surface): Promise<PageResult>;
   rewriteNote?(id:string,surface:Surface): Promise<PageResult>;
-  discardNote?(id:string): PageResult;
-  repost?(id:string): Promise<PageResult>;
-  exportArchive?(): import('../shared/contract.ts').LetterbookArchive;
+  discardNote?(id:string,surface?:Surface): PageResult;
+  repost?(id:string,surface?:Surface,price?:'free'|'charged'): Promise<PageResult>;
+  exportArchive?(): import('./archive.ts').LetterbookArchive;
   importArchive?(raw:unknown): PageResult;
   dataAction?(method:string,input:unknown):Promise<unknown>;
   savedSounds?():Array<{id:string;label:string;kind:'incoming'|'reply'|'shared'}>;
@@ -205,7 +240,7 @@ export interface PageDeps {
   uploadBackground?(input: unknown): string;
   theme?(): Promise<MailboxTheme>;
   appearance?(preference?: ThemePreference): Promise<CardAppearance>;
-  snapshot(cachedFontDigests?: readonly string[]): PageSnapshot;
+  snapshot(cachedFontDigests?: readonly string[],surface?:Surface,device?:string): PageSnapshot;
   announcement?(): Promise<AnnouncementSummary | null>;
   /** Best-effort background update; local snapshots never wait for the sea. */
   refresh?(): Promise<void>;
@@ -215,6 +250,8 @@ export interface PageDeps {
   send(kind?: 'letter' | 'reply', ref?: DraftRef): Promise<PageResult>;
   rewrite(kind?: 'letter' | 'reply', surface?: Surface, ref?: DraftRef): Promise<PageResult>;
   dismiss(letterId?: string): Promise<PageResult>;
+  returnOffshore?(letterId: string, star: boolean): Promise<PageResult>;
+  retryHeld?(letterId: string): Promise<PageResult>;
   /** 字已经没了的信：只能珍藏，不再有回信/再等/扔回。 */
   keep(letterId?: string): Promise<PageResult>;
   /** 「一起读信」：把信册里某一封（别人写的）递进上下文，读完说点自己的想法。 */
@@ -224,7 +261,7 @@ export interface PageDeps {
   open(surface: Surface, letterId?: string): Promise<PageResult>;
   read?(surface: Surface, letterId?: string): Promise<PageResult>;
   /** 不带 letterId 清空历史；带了就只删那一条。 */
-  forget(letterId?: string): Promise<PageResult>;
+  forget(letterId?: string,surface?:Surface,receive?:boolean): Promise<PageResult>;
 }
 
 export interface PageResponse {
@@ -235,11 +272,15 @@ export interface PageResponse {
 }
 
 export interface PageRequestOptions {
+  /** Provided by the authenticated listener, never request JSON or headers. */
+  device?:string;
   surface?: Surface;
   /** Browser cache hints contain only public font digests, never letter identities. */
   cachedFontDigests?: readonly string[];
   /** POST 的 JSON 体；只有 /forget 用得上。 */
   body?: unknown;
+  acceptLanguage?: string;
+  query?: URLSearchParams;
 }
 
 function letterIdOf(body: unknown): string | undefined {
@@ -263,9 +304,23 @@ export async function handlePage(
   opts: PageRequestOptions = {},
 ): Promise<PageResponse> {
   const route = path.replace(/\/+$/, '') || '/';
+  if(method==='POST' && route==='/desk'){
+    if(!deps.desk || !opts.body || typeof opts.body!=='object' || Array.isArray(opts.body) || opts.surface==='card')
+      return {status:403,json:{ok:false}};
+    try{return {status:200,json:await deps.desk(opts.body as Record<string,unknown>)};}
+    catch{return {status:400,json:{ok:false}};}
+  }
+  if(method==='POST' && route==='/personal'){
+    if(!deps.personal || !opts.body || typeof opts.body!=='object' || Array.isArray(opts.body) || opts.surface==='card')
+      return {status:403,json:{ok:false}};
+    try{return {status:200,json:await deps.personal(opts.body as Record<string,unknown>,opts.surface??'page',opts.device)};}
+    catch{return {status:400,json:{ok:false}};}
+  }
   if(method==='POST'&&(route==='/data/action'||route==='/data/device')){
     if(!deps.dataAction)return {status:503,json:{ok:false,message:'请更新漂流瓶后使用数据管理。'}};
-    const body=opts.body as any;
+    const body = typeof opts.body === 'object' && opts.body !== null && !Array.isArray(opts.body)
+      ? opts.body as Record<string, unknown>
+      : null;
     try{
       const action=route==='/data/device'?'collectDevice':body?.method;
       if(typeof action!=='string')throw Error('请选择数据操作。');
@@ -316,10 +371,61 @@ export async function handlePage(
     return { status: 200, binary: { bytes: await readFile(new URL('./tip-sticker.png', import.meta.url)), mime: 'image/png' } };
 
   if(method==='GET'&&route==='/host-theme')return {status:200,json:deps.hostTheme?.()??null};
+  if (method === 'GET' && route === '/i18n') {
+    const requested = opts.query?.get('lang') ?? undefined;
+    const bundle = deps.i18n ? deps.i18n(opts.acceptLanguage, requested) : buildMailboxI18nBundle('zh');
+    return { status: 200, json: bundle };
+  }
+  if (method === 'POST' && route === '/language') {
+    if (!deps.setLanguage) return { status: 503, json: { ok: false, message: '语言设置暂不可用。' } };
+    const body = typeof opts.body === 'object' && opts.body !== null && !Array.isArray(opts.body)
+      ? opts.body as Record<string, unknown>
+      : null;
+    if (!isLanguagePreference(body?.preference)) {
+      return { status: 400, json: { ok: false, message: '请选择支持的界面语言。' } };
+    }
+    try {
+      const i18n = deps.setLanguage(body.preference);
+      return { status: 200, json: { ok: true, i18n } };
+    } catch {
+      return { status: 503, json: { ok: false, message: '语言设置未能保存，请稍后重试。' } };
+    }
+  }
+  if (method === 'POST' && (route === '/translate/pet' || route === '/translate/quiet' || route === '/translate/cache')) {
+    const body = typeof opts.body === 'object' && opts.body !== null && !Array.isArray(opts.body)
+      ? opts.body as Record<string, unknown>
+      : null;
+    const letterId = typeof body?.letterId === 'string' ? body.letterId.trim() : '';
+    const part = typeof body?.part === 'string' ? body.part.trim() : '';
+    const targetLang = typeof body?.targetLang === 'string' ? body.targetLang.trim() : '';
+    if (!letterId || letterId.length > 256 || !part || part.length > 280 || !targetLang || targetLang.length > 32) {
+      return { status: 400, json: { ok: false, message: '请提供有效的翻译目标。' } };
+    }
+    if (route === '/translate/pet') {
+      if (!deps.translatePet) return { status: 503, json: { ok: false, message: '翻译功能暂不可用。' } };
+      return { status: 200, json: await deps.translatePet({ letterId, part, targetLang }) };
+    }
+    if (route === '/translate/quiet') {
+      if (!deps.translateQuiet) return { status: 503, json: { ok: false, message: '静默翻译暂不可用。' } };
+      if(body?.channel!==undefined && body.channel!=='cognition' && body.channel!=='byok')return {status:400,json:{ok:false}};
+      return { status: 200, json: await deps.translateQuiet({ letterId, part, targetLang,...(body?.channel?{channel:body.channel}:{}) }) };
+    }
+    const textBody = typeof body?.body === 'string' ? body.body : '';
+    const title = typeof body?.title === 'string' ? body.title : undefined;
+    if (!textBody.trim()) {
+      return { status: 400, json: { ok: false, message: '译文正文不能为空。' } };
+    }
+    if (!deps.cacheTranslation) return { status: 503, json: { ok: false, message: '译文缓存暂不可用。' } };
+    return { status: 200, json: await deps.cacheTranslation({ letterId, part, targetLang, title, body: textBody }) };
+  }
   if (method === 'GET' && (route === '/' || route === '/theme')) {
     let theme: MailboxTheme;
     try { theme = await deps.theme?.() ?? { available: false }; } catch { theme = { available: false }; }
-    return route === '/' ? { status: 200, html: pageHtml(theme) } : { status: 200, json: theme };
+    if (route === '/') {
+      const i18nBundle = deps.i18n ? deps.i18n(opts.acceptLanguage) : buildMailboxI18nBundle('zh');
+      return { status: 200, html: pageHtml(theme, i18nBundle) };
+    }
+    return { status: 200, json: theme };
   }
   if (route === '/appearance' && (method === 'GET' || method === 'POST')) {
     if (!deps.appearance) return { status: 503, json: { ok: false } };
@@ -332,15 +438,26 @@ export async function handlePage(
     catch { return { status: 503, json: { announcement: null } }; }
   }
   if (method === 'GET' && route === '/notes') {
-    try { return {status:200,json:await deps.notes?.() ?? []}; } catch { return {status:503,json:{ok:false,message:'暂时取不到纸条。'}}; }
+    try { return {status:200,json:await deps.notes?.(opts.surface) ?? []}; } catch { return {status:503,json:{ok:false,message:'暂时取不到纸条。'}}; }
   }
   if (method === 'GET' && route === '/archive/export') return deps.exportArchive ? {status:200,json:deps.exportArchive()} : {status:503,json:{ok:false}};
   if (method === 'POST' && route === '/archive/import') return {status:200,json:deps.importArchive?.(opts.body) ?? {ok:false,message:'导入暂不可用。'}};
   if (method === 'POST' && ['/note','/note/request','/note/rewrite','/note/read','/note/discard','/note/ack','/repost'].includes(route)) {
     const b=typeof opts.body==='object'&&opts.body!==null&&!Array.isArray(opts.body)?opts.body as Record<string,unknown>:null;
     const id=route==='/note/ack'||route==='/note/read'?b?.id:b?.letterId;
+    if(route==='/repost' && (!b || Object.keys(b).some(key=>key!=='letterId' && key!=='price')))
+      return {status:400,json:{ok:false,message:'重投只能使用信册中的原件。'}};
     if(typeof id!=='string'||!id||id.length>256||route.startsWith('/note')&&b&&'body' in b) return {status:400,json:{ok:false,message:'纸条正文只能由桌宠起草，页面不能填写或修改。'}};
-    try { const result=route==='/note'?await deps.note?.(id):route==='/note/request'?await deps.requestNote?.(id,opts.surface??'page'):route==='/note/rewrite'?await deps.rewriteNote?.(id,opts.surface??'page'):route==='/note/read'?await deps.readNote?.(id):route==='/note/discard'?deps.discardNote?.(id):route==='/note/ack'?await deps.ackNote?.(id):await deps.repost?.(id);
+    const surface=opts.surface??'page';
+    try {
+      const result=route==='/note'?await deps.note?.(id,surface)
+        :route==='/note/request'?await deps.requestNote?.(id,surface)
+        :route==='/note/rewrite'?await deps.rewriteNote?.(id,surface)
+        :route==='/note/read'?await deps.readNote?.(id)
+        :route==='/note/discard'?deps.discardNote?.(id,surface)
+        :route==='/note/ack'?await deps.ackNote?.(id,surface)
+        :b?.price==='free'||b?.price==='charged'?await deps.repost?.(id,surface,b.price)
+        :{ok:false,message:'请重新核对重投条件。'};
       return {status:200,json:result ?? {ok:false,message:'暂不可用。'}};
     } catch {return {status:503,json:{ok:false,message:'没有完成，请稍后重试。'}};}
   }
@@ -348,10 +465,11 @@ export async function handlePage(
     // Defer invocation as well as awaiting it: even a synchronous refresh error
     // must not hide a successfully saved local draft or correspondence.
     void Promise.resolve().then(() => deps.refresh?.()).catch(() => undefined);
-    return { status: 200, json: deps.snapshot(opts.cachedFontDigests) };
+    return { status: 200, json: deps.snapshot(opts.cachedFontDigests,opts.surface,opts.device) };
   }
 
   if (method === 'POST' && ['/star', '/star-memory', '/star-memory-setting'].includes(route)) {
+    if(route!=='/star' && opts.surface && opts.surface!=='page')return {status:403,json:{ok:false}};
     const body = opts.body as Record<string, unknown> | null | undefined;
     const value = route === '/star' ? body?.starred : body?.enabled;
     const id = letterIdOf(body);
@@ -366,11 +484,12 @@ export async function handlePage(
 
   if (method === 'POST' && route === '/forget') {
     const letterId = letterIdOf(opts.body);
-    if (letterId) return { status: 200, json: await deps.forget(letterId) };
     // 整本清空必须是**显式**请求（`{ all: true }`）。
     // 「没带 letterId」不再等于「清空全部」——那会把一个坏掉的请求体变成清空命令。
-    if ((opts.body as { all?: unknown } | null | undefined)?.all === true) {
-      return { status: 200, json: await deps.forget(undefined) };
+    if (letterId || (opts.body as { all?: unknown } | null | undefined)?.all === true) {
+      if(letterId && (opts.body as {receive?:unknown})?.receive===true)
+        return {status:200,json:await deps.forget(letterId,opts.surface??'page',true)};
+      return { status: 200, json: await (opts.surface ? deps.forget(letterId,opts.surface) : deps.forget(letterId)) };
     }
     return { status: 400, json: { ok: false, message: '要删哪一条？整本清空请显式传 all。' } };
   }
@@ -400,6 +519,13 @@ export async function handlePage(
     if (surface === 'card' && heldAction && !letterIdOf(opts.body))
       return {status:400,json:{ok:false,message:'这张通知缺少信件标识，请在信箱中重新打开。'}};
     const heldId = letterIdOf(opts.body);
+    if(route==='/held/retry' && heldId && deps.retryHeld)
+      return {status:200,json:await deps.retryHeld(heldId)};
+    if(route==='/dismiss' && body?.offshore===true){
+      if(surface==='card' || !heldId || !deps.returnOffshore || (body.star!==undefined && typeof body.star!=='boolean'))
+        return {status:400,json:{ok:false,message:'请在信箱里确认要交还的信。'}};
+      return {status:200,json:await deps.returnOffshore(heldId,body.star===true)};
+    }
     const kind = draftKindOf(opts.body);
     const hasRef = body && ('draftId' in body || 'revision' in body);
     if (surface === 'card' && ['/send','/rewrite','/discard'].includes(route) &&
@@ -485,10 +611,14 @@ export function readBody(req: IncomingMessage, limit = 4096): Promise<BodyRead> 
 }
 
 /** Shared HTTP adapter; authentication belongs to the optional LAN listener. */
-export function pageHandler(deps: PageDeps, log?: (line: string) => void, remote = false): (req: IncomingMessage, res: ServerResponse) => void {
-  return (req: IncomingMessage, res: ServerResponse): void => {
+export function pageHandler(deps: PageDeps, log?: (line: string) => void, remote = false): (req: IncomingMessage, res: ServerResponse,device?:string) => void {
+  return (req: IncomingMessage, res: ServerResponse,device?:string): void => {
     const method = (req.method ?? 'GET').toUpperCase();
-    const path = (req.url ?? '/').split('?')[0] ?? '/';
+    const rawUrl = req.url ?? '/';
+    const qIdx = rawUrl.indexOf('?');
+    const path = qIdx >= 0 ? rawUrl.slice(0, qIdx) || '/' : rawUrl;
+    const query = qIdx >= 0 ? new URLSearchParams(rawUrl.slice(qIdx + 1)) : undefined;
+    const acceptLanguage = typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : undefined;
 
     if (path === '/api' || path.startsWith('/api/')) { serveBridge(deps.bridge,req,res,remote); return; }
 
@@ -502,7 +632,7 @@ export function pageHandler(deps: PageDeps, log?: (line: string) => void, remote
 
     const surface: Surface = remote ? 'remote' : req.headers['x-bottle-surface'] === 'card' ? 'card' : 'page';
 
-    void readBody(req, path === '/data/device'?29*1024*1024:path==='/data/action'?96*1024:path === '/background' ? Math.ceil(BACKGROUND_MAX_BYTES / 3) * 4 + 128 : path === '/my-font' ? Math.ceil(MY_FONT_MAX_BYTES / 3) * 4 + 2048 : path === '/archive/import' ? ARCHIVE_MAX_BYTES : 4096)
+    void readBody(req, path==='/personal'?(remote?64*1024:24*1024*1024):path === '/data/device'?29*1024*1024:path==='/data/action'?96*1024:path === '/background' ? Math.ceil(BACKGROUND_MAX_BYTES / 3) * 4 + 128 : path === '/my-font' ? Math.ceil(MY_FONT_MAX_BYTES / 3) * 4 + 2048 : path === '/archive/import' ? ARCHIVE_MAX_BYTES : path === '/translate/cache' ? 16 * 1024 : 4096)
       .then((read) => {
         if (!read.ok) {
           res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
@@ -513,7 +643,7 @@ export function pageHandler(deps: PageDeps, log?: (line: string) => void, remote
         const cachedFontDigests = typeof cacheHeader === 'string' && cacheHeader.length <= 2079
           ? [...new Set(cacheHeader.split(',').filter(value => /^[a-f0-9]{64}$/.test(value)))].slice(0, 32)
           : [];
-        return handlePage(deps, method, path, { surface, body: read.value, cachedFontDigests });
+        return handlePage(deps, method, path, { surface,device, body: read.value, cachedFontDigests, acceptLanguage, query });
       })
       .then((result) => {
         if (result === null) return; // 上面已经回过 400
@@ -522,6 +652,10 @@ export function pageHandler(deps: PageDeps, log?: (line: string) => void, remote
             'content-type': 'text/html; charset=utf-8',
             'cache-control': 'no-store',
             'referrer-policy': 'no-referrer',
+            'x-content-type-options': 'nosniff',
+            'x-frame-options': 'DENY',
+            'content-security-policy':
+              "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' https://fontsforletters.sqnori.com data: blob:; connect-src 'self' https://fontsforletters.sqnori.com; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
           });
           res.end(result.html);
           return;

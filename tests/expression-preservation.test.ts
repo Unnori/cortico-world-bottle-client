@@ -59,7 +59,7 @@ it('v2 backup restores both note directions and read state without replay or pen
   expect(restored.get('received-paper')).toMatchObject({body:'最后的一句话',readAt:a.h.clock.t,imported:true});
   expect(restored.outgoing('original')).toMatchObject({body:'我也想留住这一刻',delivery:'unconfirmed'});
   const client=Reflect.get(b.h.world,'client'),notes=vi.spyOn(client,'notes').mockResolvedValue([]),send=vi.spyOn(client,'note');
-  await Reflect.get(b.h.world,'refreshNotes').call(b.h.world);expect(b.host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(0);
+  await Reflect.get(b.h.world,'refreshNotes').call(b.h.world);expect(b.host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(0);
   expect((await b.h.world.pageDeps().note!('original')).ok).toBe(false);expect(send).not.toHaveBeenCalled();
   const noteQueries=notes.mock.calls.length;expect((await restore(b.h,doc)).ok).toBe(true);expect(restored.all()).toHaveLength(2);expect(notes.mock.calls.length).toBe(noteQueries);
   await b.h.world.stop();await b.h.world.start(new FakeHost());expect(restored.outgoing('original')?.delivery).toBe('unconfirmed');

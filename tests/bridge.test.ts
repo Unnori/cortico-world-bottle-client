@@ -73,7 +73,7 @@ it('stages a validated attributed letter without sending, authorizing headless, 
   expect(response.status).toBe(201);expect(response.body.requiresHumanReview).toBe(true);
   expect(local().letterDraft).toMatchObject({body:'字'.repeat(120),source:{kind:'bridge',name:'PaperBoat'},revision:1,sendPolicy:'manual'});
   expect(h.db.letters).toHaveLength(0);expect(h.cfg.headlessEnabled).toBe(false);
-  expect(host.events.slice(before).some(e=>e.type==='bottle.request'||e.type==='bottle.rewrite'||e.text?.includes('字字字'))).toBe(false);
+  expect(host.events.slice(before).some(e=>e.type==='bottle.request'||e.text?.includes('字字字'))).toBe(false);
   expect(JSON.stringify(response.body)).not.toContain('<svg');
   const status=await rig.request('status');
   expect(status.body.drafts[0].draftId).toBe(local().letterDraft.draftId);

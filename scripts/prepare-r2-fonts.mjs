@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkS
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const workspace = resolve(root, '../../bottle-font-library/cloudflare-r2');
+const workspace = resolve(root, '../../workspace-assets/bottle-font-library/cloudflare-r2');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 function assert(condition, message) { if (!condition) throw Error(message); }
 function readJson(file) { return JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }

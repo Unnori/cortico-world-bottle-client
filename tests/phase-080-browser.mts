@@ -32,12 +32,12 @@ try{
  await evaluate(`document.getElementById('letterbook').open=true;document.querySelectorAll('#mail-list details').forEach(d=>d.open=true);document.querySelector('.mail .paper-slip').scrollIntoView();dispatchEvent(new Event('scroll'));true`);
  for(let i=0;i<50&&service.db.notes.length;i++)await new Promise(d=>setTimeout(d,20));
  assert.equal(host.events.length,baseline,'receipt is queued before model delivery');
- const deliveredNotes=await host.deliverDeferred(h.world);assert.equal(deliveredNotes[0]?.type,'bottle.note-arrived');assert.equal(deliveredNotes[0]?.text.includes(paper),true);
+ const deliveredNotes=await host.deliverDeferred(h.world);assert.equal(deliveredNotes[0]?.type,'bottle.note_arrived');assert.equal(deliveredNotes[0]?.text.includes(paper),true);
  await evaluate(`document.dispatchEvent(new Event('visibilitychange'));true`);
  await until(`document.querySelector('.mail .paper-slip .paper-status').textContent==='已读'`);
  await evaluate(`document.querySelector('.mail .paper-slip button').click();true`);
- for(let i=0;i<50&&!host.deferred.some(e=>e.type==='bottle.note-reading');i++)await new Promise(d=>setTimeout(d,20));
- const together=await host.deliverDeferred(h.world);assert.equal(together[0]?.type,'bottle.note-reading');
+ for(let i=0;i<50&&!host.deferred.some(e=>e.type==='bottle.note_reading');i++)await new Promise(d=>setTimeout(d,20));
+ const together=await host.deliverDeferred(h.world);assert.equal(together[0]?.type,'bottle.note_reading');
  assert.equal(together[0]?.text.includes(paper),true);assert.equal(together[0]?.text.includes('原信未留在本机'),true);h.world.onTurnEnded();
  const noteCache=(h.world as any).receivedNotes,retained=noteCache.records.values().next().value;
  retained.at=new Date(Date.now()-15*24*3_600_000).toISOString();retained.expiresAt=new Date(Date.now()-8*24*3_600_000).toISOString();noteCache.read(retained.id);
@@ -76,7 +76,7 @@ try{
  await evaluate(`document.getElementById('letterbook').open=true;document.querySelector('[data-category=reply]').click();true`);
  await until(`Array.from(document.querySelectorAll('#mail-list button')).some(b=>b.textContent.includes('留张小纸条'))`);
  await evaluate(`document.querySelectorAll('#mail-list details').forEach(d=>d.open=true);Array.from(document.querySelectorAll('#mail-list button')).find(b=>b.textContent.includes('留张小纸条')).click();true`);
- for(let i=0;i<50&&!host.last('bottle.note-request');i++)await new Promise(d=>setTimeout(d,20));assert.ok(host.last('bottle.note-request'));
+ for(let i=0;i<50&&!host.last('bottle.note_request');i++)await new Promise(d=>setTimeout(d,20));assert.ok(host.last('bottle.note_request'));
  await callTool(h.world,'bottle_note',{text:'Coo 写下的一张小纸条。'});
  await evaluate(`document.dispatchEvent(new Event('visibilitychange'));true`);await until(`!document.getElementById('paper-compose').hidden`);
  assert.equal(await evaluate(`document.querySelector('textarea#paper-body,input#paper-body,[contenteditable=true]#paper-body')===null`),true);
@@ -104,7 +104,7 @@ try{
  await until(`Array.from(document.querySelectorAll('.paper-status')).some(n=>n.textContent==='已寄出')`);
  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.mail .paper-slip')).some(n=>n.textContent.includes('Coo 重写后的小纸条。'))`),true);
  assert.equal(service.db.notes.filter(n=>n.letterId===original).length,1);
- assert.equal(host.events.filter(e=>e.text.includes(paper)).every(e=>e.type==='bottle.note-arrived'||e.type==='bottle.note-reading'),true);assert.equal(JSON.stringify(h.world.envPromptVars()).includes(paper),false);
+ assert.equal(host.events.filter(e=>e.text.includes(paper)).every(e=>e.type==='bottle.note_arrived'||e.type==='bottle.note_reading'),true);assert.equal(JSON.stringify(h.world.envPromptVars()).includes(paper),false);
  await callTool(h.world,'bottle_write',{title:'重新远航',text:'重投保留的原文。'});await h.world.pageDeps().send('letter');const old=h.world.pageDeps().snapshot().sent[0]!;const dead=service.db.letterById(old.letterId)!;dead.state='archived';dead.archivedReason='tsunami';dead.body='';
  service.db.bots.find(b=>b.tokenHash===sha256(me))!.catchesUsed=0;await(h.world as any).refreshQuota();
  await evaluate(`document.dispatchEvent(new Event('visibilitychange'));document.getElementById('letterbook').open=true;document.querySelector('[data-category=sent]').click();true`);
@@ -135,7 +135,7 @@ try{
  assert.equal(h.world.pageDeps().snapshot().sent.length,3);assert.equal(h.world.pageDeps().snapshot().stars?.length,1);
  for(const theme of ['ocean','paper','epistle','custom'])for(const mode of ['light','dark']){await evaluate(`document.getElementById('theme-${theme}').click();document.getElementById('mode-${mode}').click();true`);assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true);}
  assert.deepEqual(await evaluate('testErrors'),[]);
- const out=resolve('../../scratch/bottle-080-evidence');mkdirSync(out,{recursive:true});if(process.argv.includes('--screenshot'))await rpc('/screenshot?target='+tab+'&file='+encodeURIComponent(join(out,'mailbox.png')));
+ const out=resolve('../../../04_Lab/_scratch/bottle-080-evidence');mkdirSync(out,{recursive:true});if(process.argv.includes('--screenshot'))await rpc('/screenshot?target='+tab+'&file='+encodeURIComponent(join(out,'mailbox.png')));
  writeFileSync(join(out,'browser-result.json'),JSON.stringify({localHttpService:true,paperVisibleAck:true,twoStepReadReply:true,readStatusAndManualReturn:true,cooOnlyNoteDraft:true,authorToReplier:true,starConsentDialog:true,explicitMemoryConsent:true,repostCaught:true,offlineArchive:true,automaticPaperDelivery:true,paperReadState:true,localPaperSurvivesServerExpiry:true,paperTogetherReading:true,allEightThemes:true,errors:[]},null,2));
  console.log('PASS: local HTTP service, durable note receipt, automatic paper event, unread/read status and look together, two-step read/reply and manual return, Coo-only note and confirmation, repost catch, plaintext JSON backup/merge/stars, all themes, no browser errors.');
 }finally{if(tab)await rpc('/close?target='+tab).catch(()=>{});await h.stop();await service.close();}

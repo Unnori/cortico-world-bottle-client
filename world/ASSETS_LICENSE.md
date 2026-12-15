@@ -40,10 +40,13 @@
 
 ---
 
-## 3. 第三方开源素材说明
+## 3. 第三方开源素材与其余 AI 生成配图说明
 
+- 本包使用的全部 41 枚 **「云纪手绘 · 樱夜来信」** 图标（覆盖 `assets/icons/nori/` 下标准稿与小号稿 SVG、`world/icons-data.ts` 中的 `NORI_ICONS` 路径数据，以及 `world/stationery/nori-*.svg` 信纸图案）统一适用 [《樱夜来信》图标使用许可协议 1.0](../assets/icons/nori/LICENSE.txt)（`LicenseRef-Unnori-Icons-1.0`，独立于源码 MIT）：允许非商业使用、修改和再分发，署名与鸣谢完全自愿，无相同方式共享要求；禁止商用，禁止投喂生成式 AI。完整图标 ID 清单见仓库根目录 `ASSETS_LICENSE.md`。
 - 内置手账涂鸦 SVG 的第三方署名与 CC BY 3.0 许可见 [world/stationery/ATTRIBUTION.md](stationery/ATTRIBUTION.md)。
 - 远程笔迹字库的开源字体许可证副本见 `world/fonts/licenses/` 与 [world/fonts/README.md](fonts/README.md)。
+- README 引用的 5 张 `Nori_*.webp` 表情包同属画师 **@十一飒** 约稿作品，完整线上条款见 `https://img.sqnori.com/stickers/LICENSE`。
+- 除上述画师约稿与第三方开源素材外，扩展图标（`world/icon.png`）及文档页脚等其余装饰配图均为 **AI 辅助生成**，且并非全为原创 OC（如 Gemini 猫猫系基于社区广为人知的二创形象改造而来，仅作非商业开源装饰，不主张独占版权）；完整分层说明见仓库根目录 `ASSETS_LICENSE.md`。
 
 ## 4. 联系与权利反馈
 

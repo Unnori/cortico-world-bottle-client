@@ -14,7 +14,7 @@ describe('headless mode tools', () => {
     const names = tools.map(t => t.name);
     for(const name of ['bottle_read_letter','bottle_list_drafts','bottle_view_draft','bottle_send_draft','bottle_rewrite_draft','bottle_discard_draft','bottle_manage_letter']) {
       expect(names).toContain(name);
-      expect(await tools.find(t=>t.name===name)!.handler({letterId:'held',draftId:'missing',revision:1,text:'blocked',action:'return'},{} as any)).toContain('无头模式未开启');
+      expect(await tools.find(t=>t.name===name)!.handler({letterId:'held',draftId:'missing',revision:1,text:'blocked',action:'return'},{} as any)).toEqual({ text: expect.stringContaining('无头模式未开启'), failed: true });
     }
   });
 
@@ -39,7 +39,7 @@ describe('headless mode tools', () => {
     await readTool!.handler({}, {} as any);
     // Even if the tool is in the cached table, calling it should reject
     const result = await Reflect.get(h.world, 'doReadLetter').call(h.world, 'held');
-    expect(result).toContain('无头模式未开启');
+    expect(result).toEqual({ text: expect.stringContaining('无头模式未开启'), failed: true });
   });
 
   it('bottle_read_letter returns held letter body when headlessEnabled is true', async () => {
@@ -102,7 +102,7 @@ describe('headless mode tools', () => {
 
     const viewTool = h.world.tools().find(t => t.name === 'bottle_view_draft')!;
     const result = await viewTool.handler({ draftId: draftId('reply') }, {} as any);
-    expect(result).toContain('没有这个草稿');
+    expect(result).toEqual({ text: expect.stringContaining('没有这个草稿'), failed: true });
 
   });
 
@@ -130,8 +130,8 @@ describe('headless mode tools', () => {
 
     const sendTool = h.world.tools().find(t => t.name === 'bottle_send_draft')!;
     const result = await sendTool.handler({ draftId: draftId('letter'), revision: 2 }, {} as any);
-    expect(result).toContain('版本号不匹配');
-    expect(result).toContain('当前版本是 1');
+    expect(result).toEqual({ text: expect.stringContaining('版本号不匹配'), failed: true });
+    expect((result as { text: string }).text).toContain('当前版本是 1');
   });
 
   it('bottle_send_draft rejects when headlessEnabled is false', async () => {
@@ -141,7 +141,7 @@ describe('headless mode tools', () => {
     await writeTool.handler({ text: '新信' }, {} as any);
 
     const result = await Reflect.get(h.world, 'doSendDraft').call(h.world, 'letter', 1);
-    expect(result).toContain('无头模式未开启');
+    expect(result).toEqual({ text: expect.stringContaining('无头模式未开启'), failed: true });
   });
 
   it('bottle_read_letter reads archived sent letters', async () => {
@@ -199,7 +199,7 @@ describe('headless mode tools', () => {
 
     const readTool = h.world.tools().find(t => t.name === 'bottle_read_letter')!;
     const result = await readTool.handler({ letterId: 'nonexistent' }, {} as any);
-    expect(result).toBe('找不到这封信。');
+    expect(result).toEqual({ text: '找不到这封信。', failed: true });
   });
 });
 
@@ -318,7 +318,7 @@ it('all cached headless handlers reject immediately after disabling', async () =
   const draft = { ...store().letterDraft };
   const tools = h.world.tools().filter(t => ['bottle_read_letter','bottle_list_drafts','bottle_view_draft','bottle_send_draft','bottle_rewrite_draft','bottle_discard_draft','bottle_manage_letter'].includes(t.name));
   h.cfg.headlessEnabled=false;
-  for (const tool of tools) expect(await tool.handler({ ...draft, text:'不能覆盖', letterId:id, action:'return' }, {} as any)).toContain('无头模式未开启');
+  for (const tool of tools) expect(await tool.handler({ ...draft, text:'不能覆盖', letterId:id, action:'return' }, {} as any)).toEqual({ text: expect.stringContaining('无头模式未开启'), failed: true });
   expect(store().letterDraft.body).toBe('不该寄出');
   expect(store().held.letterId).toBe(id);
 });

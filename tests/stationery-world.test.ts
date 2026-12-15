@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { makeHarness, callTool, type Harness } from './helpers.ts';
 import { FakeHost } from './fake-host.ts';
 import { checkStationery } from '../shared/stationery.ts';
+import { BOTTLE_TOOL_DECLS, BOTTLE_HEADLESS_TOOL_DECLS } from '../world/tools.ts';
 
 const rigs: Harness[] = [];
 afterEach(async () => { for (const h of rigs.splice(0)) await h.stop(); });
@@ -107,7 +108,16 @@ it('two Worlds preserve layered art through exact revision confirmation, reply, 
   const sc=Reflect.get(c.world,'store');
   expect(sc.received[0].stationery).toEqual(final);expect(sc.received[0].myReplyStationery).toEqual(sb.received[0].myReplyStationery);
   a.db.letterById(id)!.state='archived';a.db.letterById(id)!.archivedReason='tsunami';
-  expect((await a.world.pageDeps().repost!(id)).ok).toBe(true);
+  expect((await a.world.pageDeps().repost!(id)).ok).toBe(false);
+  // Only an unanswered loss can exercise the positive repost path.
+  await callTool(a.world,'bottle_write',{text:'另一封有相同排版的信。',stationery:final});
+  await callTool(a.world,'bottle_send_draft',{...sa.letterDraft});
+  const lostId=sa.sent[0].letterId;
+  expect(lostId).not.toBe(id);
+  const lost=a.db.letterById(lostId)!;
+  lost.state='archived';lost.archivedReason='tsunami';lost.body='';delete lost.stationery;
+  expect((await a.world.pageDeps().repost!(lostId)).ok).toBe(true);
+  expect(a.db.letters.at(-1)?.id).not.toBe(lostId);
   expect(a.db.letters.at(-1)?.stationery).toEqual(final);
 });
 
@@ -117,4 +127,15 @@ it('checks every built-in ID and keeps an existing draft when a later layer is i
   const store=Reflect.get(h.world,'store'),draft={...store.letterDraft};
   const result=await callTool(h.world,'bottle_write',{text:'替换',stationery:{v:2,decorations:[{doodle:'rain-cloud'},{doodle:'no-such-doodle'}]}});
   expect(result).toContain('不存在');expect(store.letterDraft).toEqual(draft);
+});
+
+it('tool schemas expose unified v2 decorations[] without duplicating legacy root decoration keys', () => {
+  const all = [...BOTTLE_TOOL_DECLS, ...BOTTLE_HEADLESS_TOOL_DECLS];
+  for (const name of ['bottle_write', 'bottle_reply', 'bottle_rewrite_draft']) {
+    const decl = all.find((t) => t.name === name)!;
+    const props = (decl.parameters as any).properties.stationery.properties;
+    expect(Object.keys(props).sort()).toEqual(['decorations', 'paper', 'paperColor', 'v']);
+    expect(props.decorations.items.properties).toHaveProperty('doodle');
+    expect(props.decorations.items.properties).toHaveProperty('customSvg');
+  }
 });

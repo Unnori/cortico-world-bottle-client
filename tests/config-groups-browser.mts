@@ -101,7 +101,7 @@ try{
   }
   assert.equal(state.worlds.bottle.systemMailNotice,false);assert.equal(state.worlds.bottle.headlessQuoteBody,true);assert.equal(state.worlds.bottle.pollIntervalMinutes,20);
   console.log('PASS native autosave: reminder bounds/defaults, per-group persistence and original LAN group ID; all data synthetic');
-  const out=resolve('../../scratch/bottle-config-groups');mkdirSync(out,{recursive:true});
+  const out=resolve('../../../04_Lab/_scratch/bottle-config-groups');mkdirSync(out,{recursive:true});
   await panel('scrollTo(0,0);true');
   if(process.env.BOTTLE_BROWSER_SCREENSHOTS !== '0') await rpc('/screenshot?target='+tab+'&file='+encodeURIComponent(resolve(out,'mobile.png')));
 }finally{if(tab)await rpc('/close?target='+tab).catch(()=>{});server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));}

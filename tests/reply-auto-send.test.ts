@@ -247,8 +247,12 @@ it('failed cancellation preserves the draft and server protection', async () => 
   expect(h!.world.pageDeps().snapshot().replyDraft).not.toBeNull();
   expect(h!.db.letterById(id)!.replyDraftKey).toBeTruthy();
 });
-it('explicit return cancels protection and clears the local draft', async () => {
+it('requires an explicit cancellation of the scheduled draft before returning the letter', async () => {
   const id = await setup(); await draft();
+  expect((await h!.world.pageDeps().dismiss()).ok).toBe(false);
+  expect(h!.db.letterById(id)!.replyDraftKey).toBeTruthy();
+  expect(h!.world.pageDeps().snapshot().replyDraft).not.toBeNull();
+  expect((await h!.world.pageDeps().discard('reply')).ok).toBe(true);
   expect((await h!.world.pageDeps().dismiss()).ok).toBe(true);
   expect(h!.db.letterById(id)!.replyDraftKey).toBeUndefined();
   expect(h!.db.letterById(id)!.state).toBe('floating');

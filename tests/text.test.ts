@@ -71,12 +71,21 @@ describe('化名清洗', () => {
 
 describe('标题校验', () => {
   it('按码点计数，去掉首尾空白，不占正文额度', () => {
-    expect(checkTitle('  风里的信  ')).toEqual({ ok: true, title: '风里的信' });
+    expect(checkTitle('  风里的信  ')).toEqual({ ok: true, title: '风里的信', chars: 4, weight: 4, mode: 'chars' });
     expect(checkTitle('🌊'.repeat(20)).ok).toBe(true);
     expect(checkTitle('🌊'.repeat(21)).ok).toBe(false);
     expect(checkBody('海'.repeat(120)).ok).toBe(true);
   });
   it.each([null, undefined, 12, '', '   ', '标题\n第二行', '标题\r第二行', '标题\u2028第二行'])('拒绝非法标题 %j', (value) => {
     expect(checkTitle(value).ok).toBe(false);
+  });
+  it('支持 v1.1 加权模式与英文组合化名校验', () => {
+    expect(checkTitle('A quiet letter from North Cape', 'weighted')).toMatchObject({ ok: true, mode: 'weighted' });
+    expect(checkBody('a'.repeat(300), 'weighted')).toMatchObject({ ok: true, weight: 120, chars: 300, mode: 'weighted' });
+    expect(checkBody('a'.repeat(301), 'weighted')).toMatchObject({ ok: false, reason: 'too_long', weight: 121 });
+    expect(isPseudonym('SeaSalt Sailor#4857')).toBe(true);
+    expect(isPseudonym('Bad  Space#1234')).toBe(false);
+    expect(safePseudonym('SeaSalt Sailor#4857', 'A stranger')).toBe('SeaSalt Sailor#4857');
+    expect(safePseudonym('invalid name', 'A stranger')).toBe('A stranger');
   });
 });

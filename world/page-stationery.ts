@@ -65,7 +65,10 @@ export const stationeryScript = String.raw`
 
   function letterSheet(options) {
     var sheet = el('article', 'letter-sheet' + (options.own ? ' own-sheet' : ''));
-    sheet.setAttribute('aria-label', options.topic || (options.own ? botName() + '写下的信' : '信笺正文'));
+    var sheetLabel = typeof tr === 'function'
+      ? (options.own ? tr('stationery.sheetOwnAria', '{bot}写下的信', { bot: botName() }) : tr('stationery.sheetBodyAria', '信笺正文'))
+      : (options.own ? botName() + '写下的信' : '信笺正文');
+    sheet.setAttribute('aria-label', options.topic || sheetLabel);
     var mark = el('div', 'letter-watermark');
     mark.setAttribute('aria-hidden', 'true');
     mark.appendChild(icon('waves'));
@@ -105,9 +108,15 @@ export const stationeryStyles = `
   .letter-watermark { display:flex; justify-content:center; margin:-28px 0 22px; color:color-mix(in srgb,var(--accent-text,var(--accent)) 50%,var(--muted)); }
   .letter-watermark .icon { width:34px; height:18px; stroke-width:1; }
   .letter-copy { max-width:620px; min-width:0; margin:0 auto; }
-  #bottle-mailbox .letter-sheet .letter-title { margin:0 0 28px; padding:0; border:0; font:400 calc(var(--letter-size,26px) * 1.16)/1.55 Georgia,"Songti SC",serif; color:var(--ink); text-align:center; letter-spacing:.06em; white-space:pre-wrap; overflow-wrap:anywhere; text-wrap:pretty; }
+  #bottle-mailbox .letter-sheet .letter-title { margin:0 0 28px; padding:0; border:0; font:500 calc(var(--letter-size,26px) * 1.16)/1.55 var(--serif); color:var(--ink); text-align:center; letter-spacing:.04em; white-space:pre-wrap; overflow-wrap:anywhere; text-wrap:pretty; }
   #bottle-mailbox .letter-sheet .letter { max-width:none; margin:0; padding:0; font-size:var(--letter-size,26px); line-height:1.95; letter-spacing:.025em; white-space:pre-wrap; overflow-wrap:anywhere; text-align:start; }
   #bottle-mailbox .letter-sheet .letter-signature { margin:28px 0 0; font-size:var(--letter-size,26px); line-height:1.8; text-align:end; letter-spacing:.02em; }
+  #bottle-mailbox .letter-sheet .latin-script { font-family:Georgia,"Palatino Linotype","Book Antiqua","Times New Roman",serif; letter-spacing:.01em; line-height:1.75; }
+  .seed-translation-bar { max-width:780px; margin:12px auto -6px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; }
+  .seed-translation-pills { display:inline-flex; padding:2px; gap:2px; border:1px solid var(--line); border-radius:999px; background:var(--soft); }
+  .seed-translation-pills button { border:0; background:transparent; color:var(--muted); border-radius:999px; padding:4px 12px; font-size:11px; line-height:1.5; cursor:pointer; }
+  .seed-translation-pills button[aria-pressed="true"] { background:var(--accent); color:var(--on-accent); font-weight:500; }
+  .seed-translation-note { font-size:11px; color:var(--muted); }
   #bottle-mailbox .reply-quote { max-width:780px; margin:26px auto 0; padding:0; border:0; border-radius:0; background:transparent; }
   .reply-quote-label { display:flex; align-items:center; justify-content:flex-start; gap:12px; font-size:12px; color:var(--muted); }
   .reply-quote-label::before,.reply-quote-label::after { content:''; flex:1; max-width:64px; border-top:1px solid var(--line); }

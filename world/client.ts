@@ -7,6 +7,9 @@ import type {
   CatchRes,
   DismissRes,
   ErrorCode,
+  ErrorDetailCode,
+  ErrorRes,
+  HeldEnd,
   LetterRes,
   MailboxRes,
   MailTakeRes,
@@ -22,6 +25,11 @@ export class BottleError extends Error {
     readonly code: ErrorCode | 'network',
     readonly status: number,
     message: string,
+    readonly detailCode?: ErrorDetailCode,
+    readonly params?: Readonly<Record<string, string | number>>,
+    readonly i18n?: Readonly<Record<string, string>>,
+    readonly netCode?: string,
+    readonly heldEnd?: HeldEnd,
   ) {
     super(message);
   }
@@ -86,7 +94,7 @@ export class BottleClient {
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (error) {
-      throw new BottleError('network', 0, describeNetworkError(error));
+      throw new BottleError('network', 0, describeNetworkError(error), undefined, undefined, undefined, networkErrorCode(error));
     }
 
     const text = await response.text();
@@ -95,13 +103,22 @@ export class BottleClient {
       try {
         parsed = JSON.parse(text);
       } catch {
-        throw new BottleError('network', response.status, '海边回来的东西看不懂。');
+        throw new BottleError('network', response.status, '海边回来的东西看不懂。', undefined, undefined, undefined, 'UNREADABLE');
       }
     }
 
     if (!response.ok) {
-      const payload = parsed as { error?: ErrorCode; message?: string };
-      throw new BottleError(payload.error ?? 'internal', response.status, payload.message ?? `海边出了点问题（${response.status}）。`);
+      const payload = parsed as Partial<ErrorRes>;
+      throw new BottleError(
+        payload.error ?? 'internal',
+        response.status,
+        payload.message ?? `海边出了点问题（${response.status}）。`,
+        typeof payload.detailCode === 'string' ? payload.detailCode : undefined,
+        payload.params && typeof payload.params === 'object' && !Array.isArray(payload.params) ? payload.params : undefined,
+        payload.i18n && typeof payload.i18n === 'object' && !Array.isArray(payload.i18n) ? payload.i18n : undefined,
+        undefined,
+        payload.heldEnd,
+      );
     }
     return parsed as T;
   }
@@ -110,12 +127,12 @@ export class BottleClient {
     return this.call('POST','/sync',input);
   }
 
-  register(hash: string): Promise<RegisterRes> {
-    return this.call<RegisterRes>('POST', '/register', { hash });
+  register(hash: string, lang?: string): Promise<RegisterRes> {
+    return this.call<RegisterRes>('POST', '/register', lang ? { hash, lang } : { hash });
   }
 
-  throwLetter(body: string, topic?: string, stationery?: Stationery): Promise<ThrowResult> {
-    return this.call<ThrowResult>('POST', '/throw', Object.assign({ body }, topic ? { topic } : null, stationery ? { stationery } : null));
+  throwLetter(body: string, topic?: string, stationery?: Stationery, original?:import('../shared/contract.ts').OriginalRequest): Promise<ThrowResult> {
+    return this.call<ThrowResult>('POST', original?.writer==='parent'?'/throw/parent':'/throw', {body,topic,stationery,original});
   }
 
   catchOne(): Promise<CatchRes> {
@@ -126,15 +143,16 @@ export class BottleClient {
     return this.call<LetterRes>('GET', `/letter/${encodeURIComponent(letterId)}`);
   }
 
-  reply(letterId: string, body: string, draftKey?:string, stationery?: Stationery): Promise<OkRes> {
-    return this.call<OkRes>('POST', '/reply', Object.assign({ letterId, body }, draftKey ? { draftKey } : null, stationery ? { stationery } : null));
+  reply(letterId: string, body: string, draftKey?:string, stationery?: Stationery, requireReservation=false): Promise<OkRes> {
+    return this.call<OkRes>('POST', '/reply', {letterId, body, ...(draftKey ? {draftKey} : {}),
+      ...(stationery ? {stationery} : {}), ...(requireReservation ? {requireReservation:true} : {})});
   }
   reserveReplyDraft(letterId:string,draftKey:string,cancel=false):Promise<import('../shared/contract.ts').ReplyDraftRes>{
     return this.call('POST','/reply/draft',{letterId,draftKey,...(cancel?{cancel:true}:{})});
   }
 
-  dismiss(letterId: string): Promise<DismissRes> {
-    return this.call<DismissRes>('POST', '/dismiss', { letterId });
+  dismiss(letterId: string, offshore = false): Promise<DismissRes> {
+    return this.call<DismissRes>('POST', '/dismiss', { letterId, offshore });
   }
 
   /**
@@ -162,11 +180,12 @@ export class BottleClient {
   notes(): Promise<import('../shared/contract.ts').NotesRes> { return this.call('GET', '/notes'); }
   note(letterId: string, body: string): Promise<import('../shared/contract.ts').NoteRes> { return this.call('POST', '/note', { letterId, body }); }
   ackNote(id: string): Promise<{ ok: true }> { return this.call('POST', '/note/ack', { id }); }
-  repost(letterId: string, body: string, topic?: string, stationery?: Stationery): Promise<import('../shared/contract.ts').RepostResult> {
-    return this.call('POST', '/repost', Object.assign({ letterId, body }, topic ? { topic } : null, stationery ? { stationery } : null));
+  repost(letterId: string, body: string, topic?: string, stationery?: Stationery, original?:import('../shared/contract.ts').RepostConfirmation): Promise<import('../shared/contract.ts').RepostResult> {
+    // An old sea must reject a price-checked request rather than silently charge for a free cast.
+    return this.call('POST',original?'/repost/confirmed':'/repost',{letterId,body,topic,stationery,original});
   }
   readHeld(letterId: string): Promise<OkRes> { return this.call('POST', '/read', { letterId }); }
-  keepHeld(letterId: string): Promise<OkRes> { return this.call('POST', '/keep', { letterId }); }
+  keepHeld(letterId: string): Promise<OkRes> { return this.call('POST', '/keep', { letterId, offshore:false }); }
 
   quota(): Promise<Quota> {
     return this.call<Quota>('GET', '/quota');
@@ -179,7 +198,7 @@ function sleep(ms: number): Promise<void> {
 
 function toBottleError(error: unknown): BottleError {
   if (error instanceof BottleError) return error;
-  return new BottleError('network', 0, describeNetworkError(error));
+  return new BottleError('network', 0, describeNetworkError(error), undefined, undefined, undefined, networkErrorCode(error));
 }
 
 /**
@@ -227,6 +246,15 @@ function networkCode(error: unknown): string {
     return '';
   };
   return dig((error as { cause?: unknown } | null)?.cause) || dig(error);
+}
+
+export function networkErrorCode(error: unknown): string {
+  const code = networkCode(error);
+  if (code && NET_ERROR_TEXT[code]) return code;
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+    return 'TIMEOUT';
+  }
+  return 'UNKNOWN';
 }
 
 export function describeNetworkError(error: unknown): string {

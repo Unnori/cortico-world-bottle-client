@@ -24,10 +24,18 @@ it('uses concise Chinese for every runtime tool and nested parameter description
   for(const tool of [...BOTTLE_TOOL_DECLS,...BOTTLE_HEADLESS_TOOL_DECLS])inspect(tool);
 });
 
-it('keeps event catalog descriptions in Chinese for people',()=>{
+it('provides bilingual Chinese and English descriptions for every catalog event and tool summary',()=>{
   for(const event of BOTTLE.describe!.events){
-    expect(typeof event.description).toBe('string');
-    expect(event.description).toMatch(/\p{Script=Han}/u);
+    expect(typeof event.description).toBe('object');
+    const desc = event.description as { zh: string; en: string };
+    expect(desc.zh).toMatch(/\p{Script=Han}/u);
+    expect(desc.en).toMatch(/[A-Za-z]/);
+  }
+  for(const tool of BOTTLE.describe!.tools){
+    expect(typeof tool.summary).toBe('object');
+    const summary = tool.summary as { zh: string; en: string };
+    expect(summary.zh).toMatch(/\p{Script=Han}/u);
+    expect(summary.en).toMatch(/[A-Za-z]/);
   }
 });
 
@@ -48,7 +56,7 @@ it('delivers Chinese automatic-reading instructions while preserving the origina
   await callTool(h.world,'bottle_catch');
   const held=Reflect.get(h.world,'store').held;
   const events=await host.deliverDeferred(h.world);
-  const event=events.find(e=>e.type==='bottle.headless-reading')!;
+  const event=events.find(e=>e.type==='bottle.headless_reading')!;
   expect(event.origin).toBe('external');expect(event.text).toContain(body);
   expect(event.text).toContain('默认不带正文；伙伴问起时再转述');
   expect(event.text).toContain('本轮不能寄出或放弃');

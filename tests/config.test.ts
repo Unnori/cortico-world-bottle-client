@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { WorldContext } from 'cortico/world.ts';
 import { coerceGroupValues, readGroupValues } from 'cortico/core/config-schema.ts';
 import { BottleWorld } from '../world/world.ts';
+import { writeLocalMeta } from '../world/local-db.ts';
 import { BOTTLE_CONFIG_FIELDS, BOTTLE_CONFIG_GROUPS, BOTTLE_DEFAULTS, BOTTLE_WAKE_FIELDS, initialiseWakeSettings, initialiseSoundSettings, type BottleConfigSection } from '../world/config.ts';
 
 describe('邀请配置声明与旧设置迁移', () => {
@@ -42,35 +43,46 @@ it('defaults 中为每个声明提供合法值，升级迁移仍尊重显式的�
 });
 
 
-it.each([false, true])('构造读取旧暂停且尊重部署显式开启=%s，不修改部署文件或启动任务', explicit => {
+it.each([false, true])('构造不读取 botDir/config.json，按 SQLite wakeMigrated=%s 决定是否迁移旧 bottle-wake.json，且保持只读', migrated => {
   const dir = mkdtempSync(join(tmpdir(), 'bottle-config-migration-'));
-  const configPath = join(dir, 'config.json');
   const legacyPath = join(dir, 'bottle-wake.json');
-  const deployment = { worlds: { bottle: explicit ? { writeInviteEnabled: true, writeInviteIntervalHours: 2 } : {} } };
-  const configText = JSON.stringify(deployment);
   const legacyText = JSON.stringify({ lanes: { write: { paused: true, intervalHours: 8 } } });
-  writeFileSync(configPath, configText); writeFileSync(legacyPath, legacyText);
+  if (migrated) writeLocalMeta(dir, 'wakeMigrated', '1');
+  writeFileSync(legacyPath, legacyText);
   try {
     const cfg = { ...BOTTLE_DEFAULTS };
-    const ctx: WorldContext<BottleConfigSection> = { id: 'bottle', cfg, timezone: 'Asia/Shanghai', botName: 'Coo',
-      botDir: dir, packageDir: dir, dataDir: dir, repoRoot: dir,
-      secret: () => '', storeSecret: () => {}, persist: () => { throw new Error('constructor must be read-only'); }, restart: async () => {} };
+    const ctx: WorldContext<BottleConfigSection> = {
+      id: 'bottle', cfg, timezone: 'Asia/Shanghai', botName: 'Coo',
+      get botDir(): string { throw new Error('constructor must not read botDir'); },
+      packageDir: dir, dataDir: dir, repoRoot: dir,
+      secret: () => '', storeSecret: () => {}, persist: () => { throw new Error('constructor must be read-only'); }, restart: async () => {},
+    };
     const world = new BottleWorld(ctx);
-    expect(cfg.writeInviteEnabled).toBe(explicit);
-    expect(cfg.writeInviteIntervalHours).toBe(explicit ? 2 : 8);
-    expect(world.webUi().panels).toEqual([{ id: 'mailbox', title: '信箱' }]);
+    expect(cfg.writeInviteEnabled).toBe(migrated);
+    expect(cfg.writeInviteIntervalHours).toBe(migrated ? 2 : 8);
+    expect(world.webUi().panels).toEqual([{ id: 'mailbox', title: '信箱', getMethods: ['status'] }]);
     expect(world.webUi().config).toEqual(BOTTLE_CONFIG_GROUPS);
-    expect(readFileSync(configPath, 'utf8')).toBe(configText);
     expect(readFileSync(legacyPath, 'utf8')).toBe(legacyText);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 
 describe('配置页原生分组', () => {
-  it('显示、邀请与音效靠前，可选访问与记忆随后，高危入口放在最底部', () => {
+  it('显示、邀请与音效靠前，可选访问与记忆随后，高危入口放在最底部并标注 x-warning', () => {
     expect(BOTTLE_CONFIG_GROUPS.map(group => group.schema.title)).toEqual([
-      '显示与通知', '海边邀请与提醒', '桌面音效', '来信提示音', '回信提示音', '其他设备访问', '连接与调试', '星笺匣与记忆', '聊天里处理信件（高危实验功能）', '本地 Bridge 与 Controller（高级功能）',
+      '显示与通知', '海边邀请与提醒', '桌面音效', '来信提示音', '回信提示音', '其他设备访问', '连接与调试', '星笺匣与记忆', '静默翻译端点', '聊天里处理信件', '本地 Bridge 与 Controller',
     ]);
+    for (const key of [
+      'worlds.bottle.starMemoryEnabled',
+      'worlds.bottle.headlessEnabled',
+      'worlds.bottle.bridgeEnabled',
+      'worlds.bottle.bridgeControllerEnabled',
+      'worlds.bottle.lanEnabled',
+      'worlds.bottle.translateEnabled',
+    ]) {
+      expect(BOTTLE_CONFIG_FIELDS[key]).toMatchObject({ 'x-warning': true });
+    }
+    expect(BOTTLE_CONFIG_FIELDS['worlds.bottle.port']).toMatchObject({ type: 'integer', minimum: 1, maximum: 65535 });
     expect(Object.keys(BOTTLE_CONFIG_GROUPS.find(group => group.id === 'world:bottle:display')!.schema.properties)).toEqual([
       'worlds.bottle.surface', 'worlds.bottle.cardAutoCloseSec', 'worlds.bottle.tsunamiNotice','worlds.bottle.systemMailNotice',
     ]);

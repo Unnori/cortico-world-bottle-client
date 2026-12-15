@@ -1,11 +1,11 @@
 # 内置手账图案
 
-目前共 32 个图案：原有 3 个，加上从 SVG Doodles 选入的 29 个。保留了纸飞机、雨云、彩虹、花朵、爱心、笑脸、音符、星光，以及散点、海浪、线圈、涡旋和不规则轮廓等。
+目前共 50 个图案：原有 3 个，从 SVG Doodles 选入的 29 个（CC BY 3.0），以及从「云纪手绘 · 樱夜来信」个人手绘图标库精选的 18 个海边意象与日常小物图案（遵循 `LicenseRef-Unnori-Icons-1.0`，独立归类于「云纪手绘」主题页签）。涵盖漂流瓶、灯塔、海浪、火漆信、羽毛笔、樱花、弯月、日出、咖啡、蛋糕、礼盒、抱抱、纸飞机、雨云、星光及手账线条等。
 
 图案用于信纸的小装饰，不替代正文。桌宠用 `bottle_query_doodles` 查看中文名称、英文语义标签和稳定 ID，再向 `bottle_write` 或 `bottle_reply` 提交例如：
 
 ```json
-{"v":2,"doodle":"paper-plane","color":"#638c9c","placement":"top-right","size":"small"}
+{"v":2,"decorations":[{"doodle":"paper-plane","color":"#638c9c","placement":"top-right","size":"small"}]}
 ```
 
 素材目录的摘要不含 SVG 源码或文件路径。实际网页通过本机受保护的 `/doodle/:id` 或 `/doodle/:id/RRGGBB` 读取校验后的图案，不更改素材源文件。

@@ -11,7 +11,7 @@ import { LetterFonts } from '../world/fonts.ts';
 import { DEFAULT_MY_FONT } from '../world/default-font.ts';
 import { pageHandler, type PageDeps, type PageSnapshot } from '../world/page.ts';
 const directory=mkdtempSync(join(tmpdir(),'bottle-font-repair-'));
-const local=resolve('../../bottle-font-library/cloudflare-r2/upload/fonts/'+DEFAULT_MY_FONT.sha256+'.woff2');
+const local=resolve('../../workspace-assets/bottle-font-library/cloudflare-r2/upload/fonts/'+DEFAULT_MY_FONT.sha256+'.woff2');
 const bytes=existsSync(local)?readFileSync(local):Buffer.from(await(await fetch(DEFAULT_MY_FONT.url)).arrayBuffer());
 assert.equal(createHash('sha256').update(bytes).digest('hex'),DEFAULT_MY_FONT.sha256);
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');

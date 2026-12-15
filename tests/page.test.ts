@@ -9,6 +9,7 @@ import {
   type PageSnapshot,
   type Surface,
 } from '../world/page.ts';
+import { buildMailboxI18nBundle } from '../world/locales/index.ts';
 
 const snapshot: PageSnapshot = {
   draft: { kind: 'letter', body: '今天的海很平。', chars: 7, hints: [] },
@@ -99,7 +100,7 @@ describe('本地信箱页', () => {
     expect(html).toContain('disabled: true');
     expect(html).toContain('今天的回信次数用完了');
     // 回不了的时候旁边必须留着「扔回海里」，否则这封只能干等过期
-    expect(html).toContain("label: '扔回海里', path: '/dismiss', style: 'ghost'");
+    expect(html).toContain("s.held.offshore ? offshoreAction(s.held) : {label:_t('mailbox.btn.dismiss','扔回海里'),path:'/dismiss',letterId:s.held.letterId,style:'ghost',disabled:!!s.held.protectedUntil}");
   });
 
   it('GET /draft 回当前快照', async () => {
@@ -167,6 +168,7 @@ describe('本地信箱页', () => {
     // External URLs are explicit handbook, notes and feedback links, never auto-loaded assets.
     expect([...html.matchAll(/(?:src|href)=["'](https?:\/\/[^"']+)/g)].map(match => match[1]))
       .toEqual([
+        'https://bottle.sqnori.com/',
         'https://bottle.sqnori.com/guide/',
         'https://bottle.sqnori.com/notes/',
         'https://bottle.sqnori.com/notes/#feedback-wall',
@@ -192,10 +194,11 @@ describe('本地信箱页', () => {
     //   2. 捞到过的信：topic 从来没被渲染，标题直接丢
     const html = pageHtml();
 
-    // 手里那封：h2 用 topic
-    expect(html).toContain("letterSheet({ topic: s.held.topic, body: s.held.body, fontId: s.held.fontId, signature: s.held.signature, heading: 'h2', stationery: s.held.stationery })");
+    // 手里那封：h2 用 topic（种子可按官方译文切换 topic/body/signature）
+    expect(html).toContain('s.held.topic');
+    expect(html).toContain("letterSheet({ topic: topic, body: bodyText, fontId: s.held.fontId, signature: sig, heading: 'h2', stationery: s.held.stationery })");
     // 来源是单独一行小字，不再和 topic 拼在一起
-    expect(html).toContain("el('div', 'meta', '来自群岛上的某位居民')");
+    expect(html).toContain("el('div', 'meta', _t('sender.archipelagoResident', '来自群岛上的某位居民'))");
     // 历史区：topic 必须有位置
     expect(html).toContain('mail-topic');
     expect(html).toContain('item.topic');
@@ -209,7 +212,7 @@ describe('本地信箱页', () => {
     const html = (await handlePage(deps(), 'GET', '/')).html ?? '';
     // 结构化断言：渲染里确实读了 item.myReply，并且用了引用样式
     expect(html).toContain('item.myReply');
-    expect(html).toContain("el('div', 'reply-quote-label', botName() + (isReply ? '写下的原信' : '的回信'))");
+    expect(html).toContain("el('div', 'reply-quote-label', isReply ? _t('mailbox.book.quoteOriginal', '{bot}写下的原信', { bot: botName() }) : _t('mailbox.book.quoteReply', '{bot}的回信', { bot: botName() }))");
     // 老记录（回过但没存正文）要说明，不能让人以为字丢了
     expect(html).toContain('回过信，但这段没有留下来');
   });
@@ -218,7 +221,7 @@ describe('本地信箱页', () => {
     const html = (await handlePage(deps(), 'GET', '/')).html ?? '';
     // 珍藏：整张卡只有一个按钮，不出现回信／再等一天／扔回海里
     expect(html).toContain('renderDeadHeld(s, card)');
-    expect(html).toContain("label: '珍藏', path: '/keep'");
+    expect(html).toContain("label: _t('mailbox.btn.keep', '珍藏'), path: '/keep'");
     expect(html).toContain('它的字被海带走了');
     // 寄出去的信的四种漂流状态
     expect(html).toContain('被人捡起来了');
@@ -276,12 +279,14 @@ describe('本地信箱页', () => {
 it('普通信的标题用于草稿、待回信和归档列表，页面脚本可解析', () => {
   const html = pageHtml();
   expect(html).toContain("var topic = isLetter ? draft.topic : null");
-  expect(html).toContain("letterSheet({ topic: isLetter ? topic || '无题信' : null, body: draft.body, own: true, signature: draft.source ? null : botName(), heading: 'h2', stationery: draft.stationery })");
+  expect(html).toContain("letterSheet({ topic: isLetter ? topic || tr('mailbox.draft.untitled', '无题信') : null, body: draft.body, own: true, signature: draft.source ? null : botName(), heading: 'h2', stationery: draft.stationery })");
   expect(html).toContain('信稿 · 尚未寄出');
   expect(html).not.toContain('这封信还没寄出去');
   expect(html).not.toContain('这封回信还没寄出去');
-  expect(html).toContain("letterSheet({ topic: s.held.topic, body: s.held.body, fontId: s.held.fontId, signature: s.held.from, heading: 'h2', stationery: s.held.stationery })");
-  expect(html).toContain("var title = isReply ? item.reply.from + '的回信'");
+  expect(html).toContain('s.held.topic');
+  expect(html).toContain('s.held.body');
+  expect(html).toContain("letterSheet({ topic: heldTopic, body: heldBody, fontId: s.held.fontId, signature: _sender(s.held.from, false), heading: 'h2', stationery: s.held.stationery })");
+  expect(html).toContain("_t('mailbox.book.titleReply', '{from}的回信', { from: _sender(item.reply.from, false) })");
   const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   expect(script).toBeTruthy();
   expect(() => new Script(script!)).not.toThrow();
@@ -293,7 +298,7 @@ it('界面以海上来客称呼往来者，邮局来信保留独立来源', () =
   expect(html).toContain('海上来客');
   expect(html).toContain('来客来信');
   expect(html).toContain('来客回信');
-  expect(html).toContain("'海边邮局 · ' + (item.signature || '群岛来信')");
+  expect(html).toContain("_t('mailbox.book.sourceSeed', '海边邮局 · {from}', { from: displaySeedSig || _t('sender.archipelagoLetter', '群岛来信') })");
   expect(html).toContain('这些信不收回信');
   for (const term of ['真实用户', '用户来信', '用户回信', '种子瓶']) expect(html).not.toContain(term);
 });
@@ -369,4 +374,28 @@ it('serves a local feedback QR image and renders this installed package version'
  it('网页未共读标记不把单纯浏览误称为共同阅读', () => {
   expect(pageHtml()).toContain('尚未共读');
   expect(pageHtml()).not.toContain('尚未阅读');
+});
+
+it('亲笔书桌内嵌全部 50 款内置手账图案目录（含 18 款云纪手绘），并以中英文叙事表达寄出与屏幕边界', () => {
+  const html = pageHtml();
+  const match = html.match(/<script type="application\/json" id="stationery-catalog">([\s\S]*?)<\/script>/);
+  expect(match).toBeTruthy();
+  const catalog = JSON.parse(match![1]!) as Array<{ id: string; name: string; tags: string[] }>;
+  expect(catalog).toHaveLength(50);
+  expect(catalog.map((row) => row.id)).toContain('paper-plane');
+  expect(catalog.map((row) => row.id)).toContain('saturn-sparkle');
+  expect(catalog.map((row) => row.id)).toContain('nori-sakura');
+  expect(catalog.map((row) => row.id)).toContain('nori-memory-jar');
+  expect(catalog.filter((row) => row.tags.includes('unnori'))).toHaveLength(18);
+
+  const zh = buildMailboxI18nBundle('zh').messages;
+  const en = buildMailboxI18nBundle('en').messages;
+  expect(zh['personal.recipient']).toContain('{bot}');
+  expect(zh['personal.recipient']).toContain('那边的桌宠也可能读到它');
+  expect(zh['personal.screen']).toContain('{bot}');
+  expect(zh['personal.screen']).toContain('桌面截图或电脑操作');
+  expect(en['personal.recipient']).toContain('{bot}');
+  expect(en['personal.recipient']).toContain('their companion may read it');
+  expect(en['personal.screen']).toContain('{bot}');
+  expect(en['personal.screen']).toContain('screen capture or desktop control');
 });

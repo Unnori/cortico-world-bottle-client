@@ -325,6 +325,204 @@
         "free"
       ],
       "file": "scattered-plus-signs.svg"
+    },
+    {
+      "id": "nori-memory-jar",
+      "name": "星辰漂流瓶",
+      "tags": [
+        "sea",
+        "bottle",
+        "star",
+        "unnori"
+      ],
+      "file": "nori-memory-jar.svg"
+    },
+    {
+      "id": "nori-lighthouse",
+      "name": "海边灯塔",
+      "tags": [
+        "sea",
+        "lighthouse",
+        "light",
+        "unnori"
+      ],
+      "file": "nori-lighthouse.svg"
+    },
+    {
+      "id": "nori-waves",
+      "name": "轻柔海浪",
+      "tags": [
+        "sea",
+        "waves",
+        "calm",
+        "unnori"
+      ],
+      "file": "nori-waves.svg"
+    },
+    {
+      "id": "nori-letter",
+      "name": "星芒火漆信",
+      "tags": [
+        "paper",
+        "letter",
+        "star",
+        "unnori"
+      ],
+      "file": "nori-letter.svg"
+    },
+    {
+      "id": "nori-quill",
+      "name": "手绘羽毛笔",
+      "tags": [
+        "paper",
+        "quill",
+        "write",
+        "unnori"
+      ],
+      "file": "nori-quill.svg"
+    },
+    {
+      "id": "nori-compass",
+      "name": "远航指南针",
+      "tags": [
+        "sea",
+        "compass",
+        "journey",
+        "unnori"
+      ],
+      "file": "nori-compass.svg"
+    },
+    {
+      "id": "nori-sunrise",
+      "name": "海上日出",
+      "tags": [
+        "sun",
+        "sea",
+        "sunrise",
+        "unnori"
+      ],
+      "file": "nori-sunrise.svg"
+    },
+    {
+      "id": "nori-moon",
+      "name": "夜空弯月",
+      "tags": [
+        "star",
+        "moon",
+        "night",
+        "unnori"
+      ],
+      "file": "nori-moon.svg"
+    },
+    {
+      "id": "nori-breeze",
+      "name": "轻拂海风",
+      "tags": [
+        "weather",
+        "breeze",
+        "sea",
+        "unnori"
+      ],
+      "file": "nori-breeze.svg"
+    },
+    {
+      "id": "nori-sakura",
+      "name": "云纪樱花",
+      "tags": [
+        "flower",
+        "sakura",
+        "nature",
+        "unnori"
+      ],
+      "file": "nori-sakura.svg"
+    },
+    {
+      "id": "nori-star-heart",
+      "name": "星愿爱心",
+      "tags": [
+        "heart",
+        "star",
+        "love",
+        "unnori"
+      ],
+      "file": "nori-star-heart.svg"
+    },
+    {
+      "id": "nori-bow-pin",
+      "name": "蝴蝶结图钉",
+      "tags": [
+        "cute",
+        "ribbon",
+        "pin",
+        "unnori"
+      ],
+      "file": "nori-bow-pin.svg"
+    },
+    {
+      "id": "nori-ribbon-diary",
+      "name": "丝带手账本",
+      "tags": [
+        "diary",
+        "paper",
+        "cute",
+        "unnori"
+      ],
+      "file": "nori-ribbon-diary.svg"
+    },
+    {
+      "id": "nori-dream-pillow",
+      "name": "晚安云朵枕",
+      "tags": [
+        "quiet",
+        "sleep",
+        "dream",
+        "unnori"
+      ],
+      "file": "nori-dream-pillow.svg"
+    },
+    {
+      "id": "nori-coffee",
+      "name": "热茶咖啡杯",
+      "tags": [
+        "warmth",
+        "coffee",
+        "daily",
+        "unnori"
+      ],
+      "file": "nori-coffee.svg"
+    },
+    {
+      "id": "nori-cake",
+      "name": "纪念小蛋糕",
+      "tags": [
+        "happy",
+        "cake",
+        "sweet",
+        "unnori"
+      ],
+      "file": "nori-cake.svg"
+    },
+    {
+      "id": "nori-gift",
+      "name": "丝带小礼盒",
+      "tags": [
+        "love",
+        "gift",
+        "warmth",
+        "unnori"
+      ],
+      "file": "nori-gift.svg"
+    },
+    {
+      "id": "nori-hug",
+      "name": "轻轻抱抱",
+      "tags": [
+        "love",
+        "hug",
+        "warmth",
+        "unnori"
+      ],
+      "file": "nori-hug.svg"
     }
   ]
 }

@@ -21,7 +21,7 @@ it('receives and notifies without a browser; only paper text is automatic, deliv
  const {id}=await incoming(),page=h.world.pageDeps();const push=vi.spyOn(host,'pushDeferred');
  await (h.world as any).refreshMailbox();
  expect(h.db.notes).toHaveLength(0);expect(await page.notes!()).toMatchObject([{id,body:paper,read:false}]);
- expect(push).toHaveBeenCalledWith(expect.objectContaining({type:'bottle.note-arrived',origin:'external'}),{trigger:'debounce'});
+ expect(push).toHaveBeenCalledWith(expect.objectContaining({type:'bottle.note_arrived',origin:'external'}),{trigger:'debounce'});
  const [event]=await host.deliverDeferred(h.world);
  expect(event!.text).toContain(paper);expect(event!.text).toContain('请转告伙伴');expect(event!.text).not.toContain(original);expect(event!.text).not.toContain(answer);expect(event!.text).not.toContain(id);
  expect(await page.notes!()).toMatchObject([{id,read:true}]);
@@ -31,16 +31,16 @@ it('read state survives restart; a pending undelivered paper retries after resta
  const {id}=await incoming(),page=h.world.pageDeps();await(h.world as any).refreshNotes();
  const stale=host.deferred[0]!;await h.world.stop();host=new FakeHost();await h.world.start(host);
  expect(await stale.render()).toBeNull();await(h.world as any).refreshNotes();
- expect(await page.notes!()).toMatchObject([{id,read:false}]);expect(host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(1);
+ expect(await page.notes!()).toMatchObject([{id,read:false}]);expect(host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(1);
  await host.deliverDeferred(h.world);await h.world.stop();host=new FakeHost();await h.world.start(host);await(h.world as any).refreshNotes();
- expect(await page.notes!()).toMatchObject([{id,read:true}]);expect(host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(0);
+ expect(await page.notes!()).toMatchObject([{id,read:true}]);expect(host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(0);
 });
 it('look together includes paper plus original title and reply, with read-only authority and no read counter',async()=>{
  const {id,letterId}=await incoming(),page=h.world.pageDeps();await(h.world as any).refreshNotes();await host.deliverDeferred(h.world);
  const count=page.snapshot().received.find(n=>n.letterId===letterId)?.readCount;
  const result=await handlePage(page,'POST','/note/read',{body:{id}});expect(result.json).toMatchObject({ok:true});
  expect(await callTool(h.world,'bottle_reply',{text:'不应回信'})).toContain('不能回');expect(await callTool(h.world,'bottle_note',{text:'不应起草'})).toContain('只有人邀请');
- const [event]=await host.deliverDeferred(h.world);expect(event!.type).toBe('bottle.note-reading');
+ const [event]=await host.deliverDeferred(h.world);expect(event!.type).toBe('bottle.note_reading');
  for(const text of [paper,original,answer,'随海风来'])expect(event!.text).toContain(text);
  expect(event!.text).toContain('只读和聊感想');expect(event!.text).not.toContain(letterId);
  expect(page.snapshot().received.find(n=>n.letterId===letterId)?.readCount).toBe(count);
@@ -50,7 +50,7 @@ it('discarded events stay unread and may be retried, successful ones do not repe
  const {id}=await incoming();await(h.world as any).refreshNotes();const queued=host.deferred.shift()!;
  const text=await queued.render();const event=await host.pushEvent({type:queued.type,source:'bottle',ts:new Date().toISOString(),meta:queued.meta,text:String(text)});
  h.world.onEventsSettled([event],'discarded');expect((await h.world.pageDeps().notes!())[0]!.read).toBe(false);await(h.world as any).refreshNotes();
- await vi.waitFor(()=>expect(host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(1));await host.deliverDeferred(h.world);
+ await vi.waitFor(()=>expect(host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(1));await host.deliverDeferred(h.world);
  expect(await h.world.pageDeps().notes!()).toMatchObject([{id,read:true}]);
 });
 it('keeps server copy when local receipt fails; retries transport ACK without notifying twice',async()=>{
@@ -90,7 +90,7 @@ it('a failed host enqueue leaves paper unread and retries later',async()=>{
 it('a together click supersedes a queued arrival instead of delivering duplicate note events',async()=>{
  const {id}=await incoming(),page=h.world.pageDeps();await(h.world as any).refreshNotes();
  expect((await page.readNote!(id)).ok).toBe(true);
- const events=await host.deliverDeferred(h.world);expect(events.map(e=>e.type)).toEqual(['bottle.note-reading']);
+ const events=await host.deliverDeferred(h.world);expect(events.map(e=>e.type)).toEqual(['bottle.note_reading']);
  expect((await page.notes!())[0]!.read).toBe(true);h.world.onTurnEnded();
 });
 it('clearing the letterbook cancels queued note reading and removes local note bodies',async()=>{
@@ -104,7 +104,7 @@ it('read papers remain attached to their original correspondence after years and
  const {id,letterId}=await incoming(),page=h.world.pageDeps();await(h.world as any).refreshNotes();await host.deliverDeferred(h.world);
  h.clock.t+=5*365*24*3_600_000;await h.world.stop();host=new FakeHost();await h.world.start(host);
  const papers=await page.notes!();expect(papers).toMatchObject([{id,letterId,body:paper,read:true}]);
- expect(host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(0);
+ expect(host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(0);
  expect((await page.readNote!(id)).ok).toBe(true);const events=await host.deliverDeferred(h.world);
  for(const text of [paper,original,answer])expect(events[0]!.text).toContain(text);
 });

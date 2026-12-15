@@ -47,6 +47,7 @@ function page(snapshot: Record<string, unknown> = {}, preferences = new Map<stri
     ? { paddingTop: '8px', paddingRight: '8px', paddingBottom: '8px', paddingLeft: '8px', borderTopWidth: '0px', borderBottomWidth: '0px' }
     : { paddingTop: '0', paddingRight: '0', paddingBottom: '0', paddingLeft: '0', borderTopWidth: '1', borderBottomWidth: '1' };
   const sandbox: any = { Image: class { onload: any; onerror: any; src = ''; }, document: { documentElement: { clientWidth: 1280, clientHeight: 800, dataset: {}, style: { setProperty: vi.fn() } }, getElementById: get, querySelectorAll: () => [],
+      querySelector: (selector:string) => selector==='dialog[open]' ? [...nodes.values()].find(node=>node.id.endsWith('-dialog') && node.open)??null : null,
       addEventListener(type: string, fn: (event: any) => void) { listeners[type] = fn; }, hidden: false },
     localStorage: { getItem: (key: string) => preferences.get(key), setItem: (key: string, value: string) => preferences.set(key, value) },
     fetch: (path: string, options?: unknown) => path === '/appearance' ? appearanceFetch(path as any, options as any) : (options === undefined ? (fetch as any)(path) : (fetch as any)(path, options)), setInterval: vi.fn(), clearTimeout, setTimeout: timeout,
@@ -129,7 +130,7 @@ it('no_idea 在网页显示为自主暂不做，不再显示未完成或失败',
 it('默认潮蓝，内置主题可切换并记住偏好，不请求宿主配色', () => {
   const h = page();
   expect(h.document.documentElement.dataset.theme).toBe('ocean');
-  for (const theme of ['paper', 'epistle', 'ocean']) {
+  for (const theme of ['unnori', 'paper', 'epistle', 'ocean']) {
     h.get('theme-toggle').onclick();
     expect(h.get('theme-menu').hidden).toBe(false);
     h.get('theme-' + theme).onclick();
@@ -198,7 +199,7 @@ it('主题预读发生在样式之前，主题文字入口、信封元素和减�
 
 it('三套配色均支持系统明暗变化，手动选择后不受系统变化影响且可恢复自动', () => {
   const h = page();
-  for (const theme of ['ocean', 'paper', 'epistle']) {
+  for (const theme of ['unnori', 'ocean', 'paper', 'epistle']) {
     h.get('theme-' + theme).onclick(); h.get('mode-system').onclick();
     h.darkMedia.matches = true; h.darkMedia.listener();
     expect(h.document.documentElement.dataset.appearance).toBe('dark');
@@ -325,12 +326,12 @@ it('新待办居中一次，普通轮询不打断阅读；新草稿和重新出�
   expect(first.scrollIntoView).toHaveBeenCalledTimes(2);
 });
 
-it('反馈弹窗打开时延后定位，关闭后定位最新卡片且尊重减少动态效果', () => {
+it.each(['feedback-dialog','offshore-dialog','repost-dialog'])('%s 打开时延后定位，关闭后定位最新卡片且尊重减少动态效果', (id) => {
   const h = page({}, new Map(), true), first = { scrollIntoView: vi.fn() }, latest = { scrollIntoView: vi.fn() };
-  h.get('feedback-dialog').open = true;
+  h.get(id).showModal();
   h.desk([{ key: 'first', node: first }]); h.desk([{ key: 'latest', node: latest }]);
   expect(first.scrollIntoView).not.toHaveBeenCalled(); expect(latest.scrollIntoView).not.toHaveBeenCalled();
-  h.get('feedback-dialog').close();
+  h.get(id).close();
   expect(latest.scrollIntoView).toHaveBeenCalledWith({ behavior: 'instant', block: 'center', inline: 'nearest' });
 });
 

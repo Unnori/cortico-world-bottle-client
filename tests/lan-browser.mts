@@ -62,7 +62,7 @@ try {
    else assert.ok(positions.b.top>=positions.a.bottom,'Narrow layout stacks sections');
   }
  }
- const output=resolve('../../scratch/bottle-lan');mkdirSync(output,{recursive:true});
+ const output=resolve('../../../04_Lab/_scratch/bottle-lan');mkdirSync(output,{recursive:true});
  await panel("document.querySelector('.bottle-lan-card').scrollIntoView();true");
  if(process.env.BOTTLE_BROWSER_SCREENSHOTS !== '0') await rpc('/screenshot?target='+tab+'&file='+encodeURIComponent(resolve(output,'mobile.png')));
  await evaluate("document.getElementById('panel').style.width='1000px';true");

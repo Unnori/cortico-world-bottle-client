@@ -1,10 +1,10 @@
 /** Shared semantic colors for the mailbox and its native desktop cards. */
 import type {HostThemeSnapshot} from './host-theme.ts';
 /** coopanion is accepted only to migrate an old saved choice to ocean. */
-export type ThemeChoice = 'ocean' | 'paper' | 'epistle' | 'coopanion' | 'host' | 'custom';
+export type ThemeChoice = 'unnori' | 'ocean' | 'paper' | 'epistle' | 'coopanion' | 'host' | 'custom';
 export type AppearanceMode = 'system' | 'light' | 'dark';
 /** 页面与桌面卡片共用的主题清单；顺序即菜单顺序。 */
-export const THEME_CHOICES: readonly ThemeChoice[] = ['ocean', 'paper', 'epistle', 'host', 'custom'];
+export const THEME_CHOICES: readonly ThemeChoice[] = ['unnori', 'ocean', 'paper', 'epistle', 'host', 'custom'];
 export interface ThemePreference { theme: ThemeChoice; mode: AppearanceMode; customColor?: string; background?: string | null; backgroundTransparency?: number; myFont?: string | null; myFontName?: string }
 export const DEFAULT_APPEARANCE: ThemePreference = { theme: 'ocean', mode: 'system' };
 export function isThemePreference(value: unknown): value is ThemePreference {
@@ -127,11 +127,49 @@ export const MAILBOX_PALETTES = {
       "warning-text": "#ebce92",
       "danger-text": "#f0b2ae"
     }
+  },
+  "unnori": {
+    "light": {
+      "paper": "#fff8fb",
+      "card": "#fffefe",
+      "ink": "#302c41",
+      "muted": "#655c78",
+      "line": "#ebddea",
+      "accent": "#ab376e",
+      "seal": "#ab376e",
+      "sea": "#0c7c88",
+      "soft": "#f7ebf2",
+      "panel": "#fdf4f8",
+      "on-accent": "#ffffff",
+      "warning-bg": "#fef5df",
+      "warning-line": "#ebd08b",
+      "warning-text": "#6d480a",
+      "danger-text": "#a6243b",
+      "accent-text": "#594894"
+    },
+    "dark": {
+      "paper": "#1a1722",
+      "card": "#221f2d",
+      "ink": "#f4f2fa",
+      "muted": "#b4adc7",
+      "line": "#383348",
+      "accent": "#f5a9cb",
+      "seal": "#f5a9cb",
+      "sea": "#7cd8d6",
+      "soft": "#2a2638",
+      "panel": "#1e1b27",
+      "on-accent": "#28131f",
+      "warning-bg": "#3c3018",
+      "warning-line": "#7c6026",
+      "warning-text": "#f5cf7a",
+      "danger-text": "#ff8c9a",
+      "accent-text": "#b3bdfa"
+    }
   }
 } as const;
 export type MailboxPalette = Record<keyof typeof MAILBOX_PALETTES.ocean.light, string> & { 'accent-text'?: string };
 export interface CardAppearance { preference: ThemePreference; palettes: Record<'light' | 'dark', MailboxPalette>; resolvedAppearance?:'light'|'dark' }
-export function paletteDeclarations(theme: 'ocean' | 'paper' | 'epistle', mode: 'light' | 'dark'): string {
+export function paletteDeclarations(theme: 'unnori' | 'ocean' | 'paper' | 'epistle', mode: 'light' | 'dark'): string {
   return Object.entries(MAILBOX_PALETTES[theme][mode]).map(([key,value]) => `--${key}:${value};`).join(' ');
 }
 function mixColor(a: string, b: string, weight: number): string {
@@ -148,7 +186,8 @@ export function cardAppearance(preference: ThemePreference, host?:HostThemeSnaps
     if(p.warn){palette['warning-bg']=mixColor(p.warn,palette.card,.12);palette['warning-line']=mixColor(p.warn,palette.line,.35);palette['warning-text']=p.warn;}
     return {preference,resolvedAppearance:host.appearance,palettes:{...MAILBOX_PALETTES.ocean,[host.appearance]:palette}};
   }
-  const palettes = preference.theme === 'paper' ? MAILBOX_PALETTES.paper
+  const palettes = preference.theme === 'unnori' ? MAILBOX_PALETTES.unnori
+    : preference.theme === 'paper' ? MAILBOX_PALETTES.paper
     : preference.theme === 'epistle' ? MAILBOX_PALETTES.epistle
     : MAILBOX_PALETTES.ocean;
   return { preference, palettes };

@@ -1,10 +1,25 @@
-// Keep the supplied icon path intact, including its hollow centre.
-const starPath = 'M908.1 353.1l-253.9-36.9L540.7 86.1c-3.1-6.3-8.2-11.4-14.5-14.5-15.8-7.8-35-1.3-42.9 14.5L369.8 316.2l-253.9 36.9c-7 1-13.4 4.3-18.3 9.3-12.3 12.7-12.1 32.9 0.6 45.3l183.7 179.1-43.4 252.9c-1.2 6.9-0.1 14.1 3.2 20.3 8.2 15.6 27.6 21.7 43.2 13.4L512 754l227.1 119.4c6.2 3.3 13.4 4.4 20.3 3.2 17.4-3 29.1-19.5 26.1-36.9l-43.4-252.9 183.7-179.1c5-4.9 8.3-11.3 9.3-18.3 2.7-17.5-9.5-33.7-27-36.3zM664.8 561.6l36.1 210.3L512 672.7 323.1 772l36.1-210.3-152.8-149L417.6 382 512 190.7 606.4 382l211.2 30.7-152.8 148.9z';
+import { ZH_LOCALE, formatMessage } from './locales/index.ts';
+import { getIconPaths, renderInlineSvg } from './icons.ts';
 
-export const starHtml = `<button class="folder star-folder" data-category="stars" type="button" aria-pressed="false"><svg class="star-icon" viewBox="0 0 1024 1024" aria-hidden="true" focusable="false"><path d="${starPath}"/></svg><span>星笺匣</span><b id="stars-count">0</b></button>`;
+type Translator = (key: string, vars?: Readonly<Record<string, string | number>>) => string;
+const defaultT: Translator = (key, vars) => formatMessage(ZH_LOCALE[key] ?? key, vars);
+const esc = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function renderStarHtml(t: Translator = defaultT): string {
+  return `<button class="folder star-folder" data-category="stars" type="button" aria-pressed="false">${renderInlineSvg('nori-star', 'star-icon', '', 'std')}<span data-i18n="stars.folder">${esc(t('stars.folder'))}</span><b id="stars-count">0</b></button>`;
+}
+
+export const starHtml = renderStarHtml();
 
 export const starScript = String.raw`
   var starPending = false;
+  function starT(key, fallback, vars) {
+    if (typeof tr === 'function') return tr(key, fallback, vars);
+    if (!vars) return fallback;
+    return String(fallback).replace(/\{([A-Za-z0-9_.-]+)\}/g, function (m, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined ? String(vars[k]) : m;
+    });
+  }
 
   function starRows() {
     var rows = new Map();
@@ -15,15 +30,21 @@ export const starScript = String.raw`
     });
     return Array.from(rows.values()).sort(function (a, b) { return b.starredAt - a.starredAt; });
   }
-  function starIcon() {
+  var starPathsStd = ${JSON.stringify(getIconPaths('nori-star', 'std'))};
+  var starPathsMini = ${JSON.stringify(getIconPaths('nori-star', 'mini'))};
+  function starIcon(large) {
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'star-icon');
-    svg.setAttribute('viewBox', '0 0 1024 1024');
+    svg.setAttribute('viewBox', '0 0 256 256');
+    svg.setAttribute('fill', 'currentColor');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
-    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', ${JSON.stringify(starPath)});
-    svg.appendChild(path);
+    (large ? starPathsStd : starPathsMini).forEach(function (entry) {
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', entry[0]);
+      if (entry[1]) path.setAttribute('opacity', entry[1]);
+      svg.appendChild(path);
+    });
     return svg;
   }
   function starControl(control, memory) {
@@ -43,11 +64,11 @@ export const starScript = String.raw`
     starPending = true;
     syncStarControls();
     return api(path, payload).then(function (result) {
-      if (!result || result.ok !== true) toast(result && result.message || '没有保存成功，请再试一次。', true);
-      else toast(result.message || '已保存。');
+      if (!result || result.ok !== true) toast(result && result.message || starT('stars.saveFailed', '没有保存成功，请再试一次。'), true);
+      else toast(result.message || starT('stars.saved', '已保存。'));
       return refresh().then(function(){return result;});
     }).catch(function () {
-      toast('信箱暂时打不开，稍后再试一次。', true);
+      toast(starT('mailbox.toast.offline', '信箱暂时打不开，稍后再试一次。'), true);
     }).then(function (result) {
       starPending = false;
       syncStarControls();
@@ -60,10 +81,11 @@ export const starScript = String.raw`
     button.type = 'button';
     button.dataset.letterId = letterId;
     button.setAttribute('aria-pressed', String(starred));
-    button.setAttribute('aria-label', starred ? '移出星笺匣' : '加入星笺匣');
-    button.title = starred ? '移出星笺匣' : '加入星笺匣';
+    var aria = starred ? starT('stars.remove', '移出星笺匣') : starT('stars.add', '加入星笺匣');
+    button.setAttribute('aria-label', aria);
+    button.title = aria;
     button.appendChild(starIcon());
-    button.appendChild(el('span', 'star-button-label', starred ? '已星标' : '星标'));
+    button.appendChild(el('span', 'star-button-label', starred ? starT('stars.starred', '已星标') : starT('stars.star', '星标')));
     button.onclick = function (event) {
       event.preventDefault();
       event.stopPropagation();
@@ -74,17 +96,17 @@ export const starScript = String.raw`
   }
   function askStarMemory(letterId){
     var dialog=document.getElementById('star-consent-dialog'),yes=document.getElementById('star-consent-yes');
-    document.getElementById('star-consent-title').textContent='让这封信留在'+botName()+'的记忆里？';
-    document.getElementById('star-consent-copy').textContent='星标已经收好。你也可以让'+botName()+'记住这段往来，往后的聊天里或许会想起它。';
+    document.getElementById('star-consent-title').textContent=starT('stars.consentTitle','让这封信留在{bot}的记忆里？',{bot:botName()});
+    document.getElementById('star-consent-copy').textContent=starT('stars.consentCopy','星标已经收好。你也可以让{bot}记住这段往来，往后的聊天里或许会想起它。',{bot:botName()});
     function close(){if(dialog.close)dialog.close();else dialog.open=false;if(typeof focusDeskArrival==='function')focusDeskArrival();}
     if(!dialog._bottleCloseBound&&dialog.addEventListener){dialog._bottleCloseBound=true;dialog.addEventListener('close',function(){if(typeof focusDeskArrival==='function')focusDeskArrival();});}
     document.getElementById('star-consent-no').onclick=close;
     yes.disabled=false;yes.onclick=async function(){
       if(yes.disabled)return;yes.disabled=true;
       try{
-        if(!state||state.starMemoryEnabled!==true){var enabled=await api('/star-memory-setting',{enabled:true});if(!enabled.ok){toast(enabled.message||'未能开启记忆。',true);return;}}
+        if(!state||state.starMemoryEnabled!==true){var enabled=await api('/star-memory-setting',{enabled:true});if(!enabled.ok){toast(enabled.message||starT('stars.enableFailed','未能开启记忆。'),true);return;}}
         var result=await changeStar('/star-memory',{letterId:letterId,enabled:true});if(result&&result.ok)close();
-      }catch(e){toast('没有加入记忆，请稍后重试。',true);}finally{yes.disabled=false;}
+      }catch(e){toast(starT('stars.addFailed','没有加入记忆，请稍后重试。'),true);}finally{yes.disabled=false;}
     };
     if(!dialog.open){if(dialog.showModal)dialog.showModal();else dialog.open=true;if(typeof reveal==='function')reveal(dialog);}
   }
@@ -99,7 +121,7 @@ export const starScript = String.raw`
       var held = state && state.held;
       var heldButton = held && held.letterId === row.letterId && Array.from(document.querySelectorAll('#stage .letter-star')).find(function (button) { return button.dataset.letterId === row.letterId; });
       if (heldButton) { centerStar(heldButton.closest('.card'), heldButton); return; }
-      toast('这封通信已不在信箱中，请刷新后再试。', true);
+      toast(starT('stars.missing', '这封通信已不在信箱中，请刷新后再试。'), true);
       return;
     }
     captureDetails();
@@ -124,7 +146,7 @@ export const starScript = String.raw`
   function starMemoryPanel() {
     var enabled = state.starMemoryEnabled === true;
     var panel = el('section', 'star-memory-panel');
-    panel.setAttribute('aria-label', '星笺匣记忆授权');
+    panel.setAttribute('aria-label', starT('stars.panelAria', '星笺匣记忆授权'));
     var label = el('label', 'star-memory-global');
     var input = starControl(el('input'), 'global');
     input.type = 'checkbox'; input.checked = enabled;
@@ -134,12 +156,12 @@ export const starScript = String.raw`
       changeStar('/star-memory-setting', { enabled: next });
     };
     label.appendChild(input);
-    label.appendChild(el('strong', null, '允许' + botName() + '记住选中的通信'));
+    label.appendChild(el('strong', null, starT('stars.globalLabel', '允许{bot}记住选中的通信', { bot: botName() })));
     panel.appendChild(label);
-    panel.appendChild(el('p', 'star-global-state', enabled ? '已开启，请逐封选择想让' + botName() + '记住的通信。' : '只收藏，不会把正文交给' + botName() + '。'));
+    panel.appendChild(el('p', 'star-global-state', enabled ? starT('stars.globalEnabled', '已开启，请逐封选择想让{bot}记住的通信。', { bot: botName() }) : starT('stars.globalDisabled', '只收藏，不会把正文交给{bot}。', { bot: botName() })));
     var explanation = el('details', 'star-memory-explanation');
-    explanation.appendChild(el('summary', null, '关于信件与记忆'));
-    var privacy = el('p', 'star-memory-privacy', '星标本身不会把正文提供给' + botName() + '。开启总开关后，还需要逐封勾选「让' + botName() + '记住」。取消勾选、取消星标或关闭总开关，会移除这项功能管理的记忆，但不会撤回已经进入对话上下文或摘要的内容。关闭总开关也会清空逐封选择。');
+    explanation.appendChild(el('summary', null, starT('stars.aboutSummary', '关于信件与记忆')));
+    var privacy = el('p', 'star-memory-privacy', starT('stars.privacy', '星标本身不会把正文提供给{bot}。开启总开关后，还需要逐封勾选「让{bot}记住」。取消勾选、取消星标或关闭总开关，会移除这项功能管理的记忆，但不会撤回已经进入对话上下文或摘要的内容。关闭总开关也会清空逐封选择。', { bot: botName() }));
     privacy.id = 'star-memory-privacy';
     explanation.appendChild(privacy);
     panel.appendChild(explanation);
@@ -158,11 +180,16 @@ export const starScript = String.raw`
       symbol.appendChild(icon('mail'));
       jump.appendChild(symbol);
       var subject = el('span', 'mail-subject');
-      subject.appendChild(el('strong', null, row.title || '无题信'));
-      var labels = { received: '来客来信', seed: '海边邮局', sent: '寄出的信', reply: '收到的回信' };
+      subject.appendChild(el('strong', null, row.title || starT('mailbox.draft.untitled', '无题信')));
+      var labels = {
+        received: starT('mailbox.book.received.title', '来客来信'),
+        seed: starT('mailbox.book.seed.title', '海边邮局'),
+        sent: starT('mailbox.book.sent.title', '寄出的信'),
+        reply: starT('mailbox.book.reply.title', '收到的回信')
+      };
       var target = starTarget(row);
-      subject.appendChild(el('small', null, (labels[target ? target.category : row.category] || '信件') + ' · ' + (row.from || '') + (fmt(row.at) ? ' · ' + fmt(row.at) : '')));
-      subject.appendChild(el('span', 'star-open-hint', '重读这封信'));
+      subject.appendChild(el('small', null, (labels[target ? target.category : row.category] || starT('stars.letterFallback', '信件')) + ' · ' + (row.from || '') + (fmt(row.at) ? ' · ' + fmt(row.at) : '')));
+      subject.appendChild(el('span', 'star-open-hint', starT('stars.reread', '重读这封信')));
       jump.appendChild(subject);
       jump.onclick = function () { jumpToStar(row); };
       article.appendChild(jump);
@@ -178,20 +205,20 @@ export const starScript = String.raw`
         changeStar('/star-memory', { letterId: row.letterId, enabled: next });
       };
       label.appendChild(input);
-      label.appendChild(el('strong', null, '让' + botName() + '记住'));
+      label.appendChild(el('strong', null, starT('stars.letBotRemember', '让{bot}记住', { bot: botName() })));
       memory.appendChild(label);
       var active = enabled && row.memorySelected === true && row.memoryActive === true;
       memory.dataset.active = String(active);
-      memory.appendChild(el('span', 'star-memory-state', !enabled ? '全局已关闭 · 未授权' : !row.memorySelected ? '未授权记忆' : active ? '记忆已生效' : '已选择 · 尚未生效'));
+      memory.appendChild(el('span', 'star-memory-state', !enabled ? starT('stars.stateGlobalOff', '全局已关闭 · 未授权') : !row.memorySelected ? starT('stars.stateUnauthorized', '未授权记忆') : active ? starT('stars.stateActive', '记忆已生效') : starT('stars.statePending', '已选择 · 尚未生效')));
       article.appendChild(memory);
       list.appendChild(article);
     });
     if (!rows.length) {
       var search = (document.getElementById('letter-search').value || '').trim();
       var empty = el('div', 'empty empty-mail');
-      empty.appendChild(starIcon());
-      empty.appendChild(el('div', 'big', date ? '这一天，没有星标通信' : search ? '这几行字，暂时还没找到' : '星笺匣还空着'));
-      empty.appendChild(el('p', null, date ? '选择全部日期，看看其他星标通信。' : search ? '换个词，或者清空搜索看看全部星标通信。' : '点亮信件旁的星标，把想再读的通信收在这里。'));
+      empty.appendChild(starIcon(true));
+      empty.appendChild(el('div', 'big', date ? starT('stars.emptyDate', '这一天，没有星标通信') : search ? starT('stars.emptySearch', '这几行字，暂时还没找到') : starT('stars.emptyAll', '星笺匣还空着')));
+      empty.appendChild(el('p', null, date ? starT('stars.emptyDateDesc', '选择全部日期，看看其他星标通信。') : search ? starT('stars.emptySearchDesc', '换个词，或者清空搜索看看全部星标通信。') : starT('stars.emptyAllDesc', '点亮信件旁的星标，把想再读的通信收在这里。')));
       list.appendChild(empty);
     }
   }

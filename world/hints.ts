@@ -6,6 +6,8 @@
  * 而人类审 120 字时很容易漏。
  */
 import { hostname, userInfo } from 'node:os';
+import type { Language } from 'cortico/core/language.ts';
+import { bottleI18n, type BottleI18n } from './locales/index.ts';
 
 export type HintKind = 'contact' | 'local';
 
@@ -67,14 +69,19 @@ function hitsLocalName(body: string, env: LocalEnv): boolean {
  * 扫一遍草稿。返回至多两条：一条联系方式、一条本机信息。
  * 命中不等于不能寄——页面上只是把按钮改成「仍然寄出」。
  */
-export function scanHints(body: string, env: LocalEnv = defaultLocalEnv()): SoftHint[] {
+export function scanHints(
+  body: string,
+  env: LocalEnv = defaultLocalEnv(),
+  language: Language = 'zh',
+  i18n: BottleI18n = bottleI18n,
+): SoftHint[] {
   if (!body.trim()) return [];
   const hints: SoftHint[] = [];
   if (CONTACT_PATTERNS.some((pattern) => pattern.test(body))) {
-    hints.push({ kind: 'contact', text: HINT_TEXT.contact });
+    hints.push({ kind: 'contact', text: i18n.t(language, 'hint.contact') });
   }
   if (LOCAL_PATTERNS.some((pattern) => pattern.test(body)) || hitsLocalName(body, env)) {
-    hints.push({ kind: 'local', text: HINT_TEXT.local });
+    hints.push({ kind: 'local', text: i18n.t(language, 'hint.local') });
   }
   return hints;
 }

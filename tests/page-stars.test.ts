@@ -124,14 +124,18 @@ it('does not claim a draft, retained unsent reply, seed, or received answer is a
   }
 });
 
-it('uses the exact supplied SVG path in the folder and buttons, gold when pressed, with reduced motion support', () => {
+it('uses the unified Nori dual-size hand-drawn star SVG in the folder and buttons, gold when pressed, with reduced motion support', () => {
   const h = rig({ stars: [row] });
   const button = h.ctx.starButton(row.letterId) as Node;
   expect(button.getAttribute('aria-pressed')).toBe('true');
   const svg = button.querySelector('svg')!;
-  expect(svg.getAttribute('viewBox')).toBe('0 0 1024 1024');
-  expect(starHtml).toContain('d="' + svg.querySelector('path')!.getAttribute('d') + '"');
-  expect(svg.querySelector('path')!.getAttribute('d')).toMatch(/^M908\.1 353\.1l-253\.9/);
+  expect(svg.getAttribute('viewBox')).toBe('0 0 256 256');
+  expect(svg.getAttribute('fill')).toBe('currentColor');
+  const paths = svg.querySelectorAll('path');
+  expect(paths).toHaveLength(2);
+  expect(paths[0].getAttribute('opacity')).toBe('0.28');
+  expect(starHtml).toContain('viewBox="0 0 256 256"');
+  expect(starHtml).toContain('opacity="0.22"');
   expect(starStyles).toContain('[aria-pressed="true"] .star-icon { color:var(--star-gold)');
   expect(starStyles).toContain('@media(prefers-reduced-motion:reduce)');
 });

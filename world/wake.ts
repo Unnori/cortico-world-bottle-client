@@ -12,11 +12,22 @@ export type WakeResult = 'completed' | 'deferred' | 'declined' | 'paused' | 'unc
 export interface WakeTask {
   id: string; action: WakeAction; phase: 'queued' | 'rendered' | 'delivered' | 'retry';
   attempts: number; createdAt: number; dueAt: number; manual?: boolean; remote?: boolean;
+  items?:string[];
 }
 export interface WakeOutcome { id: string; action: WakeAction; result: WakeResult; reason: string; at: number; attempts: number }
-interface Lane { lastDeliveredAt?:number; intervalHours?: number; dayLimit?: number; nextAt: number | null; count: number; paused: boolean; declined: boolean; failed: boolean }
+interface Lane { frozen?:{at:number;remaining:number}; early?:true; lastDeliveredAt?:number; intervalHours?: number; dayLimit?: number; nextAt: number | null; count: number; paused: boolean; declined: boolean; failed: boolean }
+interface Reminder {key:string;count:number;nextAt:number;muted?:true}
+interface Context {
+  firstCatch?:boolean;
+  freeze?:Partial<Record<'write'|'catch',boolean>>;
+  items?:string[];
+  /** Includes temporarily unavailable items so regaining eligibility cannot reset the budget. */
+  present?:string[];
+}
 export interface WakeState {
   version: 1; day: string; lastInviteAt: number; active: WakeTask | null;
+  firstScheduled?:true;
+  reminders?:Reminder[];
   cooldowns?: Partial<Record<WakeAction, number>>;
   lanes: Record<WakeAction, Lane>; history: WakeOutcome[];
 }
@@ -41,6 +52,9 @@ export class WakeScheduler {
       const saved = (readLocalDocument(file)??{}) as Partial<WakeState>;
       if (saved.version === 1 && typeof saved.day === 'string') {
         this.state.day = saved.day;
+        if(saved.firstScheduled)this.state.firstScheduled=true;
+        if(Array.isArray(saved.reminders))this.state.reminders=saved.reminders.filter(r=>r && typeof r.key==='string' &&
+          Number.isSafeInteger(r.count) && r.count>=0 && Number.isFinite(r.nextAt)).slice(0,3);
         for (const action of ACTIONS) {
           const until = saved.cooldowns?.[action];
           if (typeof until === 'number' && Number.isFinite(until)) this.state.cooldowns![action] = until;
@@ -50,11 +64,19 @@ export class WakeScheduler {
           const lane = saved.lanes?.[action];
           if (!lane) continue;
           this.state.lanes[action] = {
+            ...(lane.early?{early:true as const}:{}),
+            ...(lane.frozen && Number.isFinite(lane.frozen.at) && Number.isFinite(lane.frozen.remaining)?{frozen:lane.frozen}:{}),
             ...(typeof lane.lastDeliveredAt==='number'&&Number.isFinite(lane.lastDeliveredAt)?{lastDeliveredAt:lane.lastDeliveredAt}:{}),
             nextAt: typeof lane.nextAt === 'number' && Number.isFinite(lane.nextAt) ? lane.nextAt : null,
             count: Number.isInteger(lane.count) && lane.count >= 0 ? lane.count : 0,
             paused: lane.paused === true, declined: lane.declined === true, failed: lane.failed === true, intervalHours: this.validInterval(lane.intervalHours, action), dayLimit: this.validLimit(lane.dayLimit, action),
           };
+          if(lane.nextAt!==null && lane.nextAt<=this.now() && !lane.paused){
+            const current=this.state.lanes[action];
+            delete current.early;
+            current.nextAt=this.now()+this.delay(false,action);
+            recovered=true;
+          }
           // Old reminder schedules may be hours away. Rebase timing, retaining counts and pauses.
           if (action === 'remind' && lane.nextAt !== null && lane.intervalHours !== this.state.lanes[action].intervalHours) {
             this.state.lanes[action].nextAt = this.now() + this.delay(false, action);
@@ -69,7 +91,11 @@ export class WakeScheduler {
           // Deferred queue entries do not survive Core restart. Never immediately re-wake an old task.
           this.record({ ...task, attempts: Number.isFinite(task.attempts) ? task.attempts : 0 }, 'interrupted', 'world_restarted');
           this.state.lanes[task.action].nextAt = this.now() + this.delay(false, task.action);
+          delete this.state.lanes[task.action].early;
           recovered = true;
+        }
+        for(const r of this.state.reminders??[])if(r.nextAt<=this.now() && !r.muted && r.count<3){
+          r.nextAt=this.now()+this.itemDelay(r.count);recovered=true;
         }
       }
     } catch { /* A new/old deployment starts without any pending invitation. */ }
@@ -95,11 +121,40 @@ export class WakeScheduler {
   private save(): void {
     writeLocalDocument(this.file,this.state);
   }
+  private itemDelay(count:number):number {
+    const roll=Math.max(0,Math.min(1,this.random()));
+    const minimum=this.validInterval(this.state.lanes.remind.intervalHours,'remind');
+    return Math.max(minimum,count===0?.5+.5*roll:count===1?1+roll:3+roll)*HOUR;
+  }
+  private reminderTime(items?:string[]):number|null {
+    const lane=this.state.lanes.remind;
+    const next=Math.min(...(this.state.reminders??[]).filter(r=>(!items || items.includes(r.key)) && !r.muted && r.count<3).map(r=>r.nextAt));
+    return Number.isFinite(next)?Math.max(next,(lane.lastDeliveredAt??0)+this.validInterval(lane.intervalHours,'remind')*HOUR):null;
+  }
+  private syncItems(items:string[],present=items):void {
+    const before=this.state.reminders??[],rows=before.filter(r=>present.includes(r.key));
+    for(const key of items)if(!rows.some(row=>row.key===key))rows.push({key,count:0,nextAt:this.now()+this.itemDelay(0)});
+    if(!this.state.reminders || before.length!==rows.length || rows.some((r,i)=>r!==before[i])){
+      this.state.reminders=rows;this.save();
+    }
+  }
+  dueItems(items:string[]):string[] {
+    return (this.state.reminders??[]).filter(r=>items.includes(r.key) && !r.muted && r.count<3 && r.nextAt<=this.now()).map(r=>r.key);
+  }
+  deferItem(key:string,today:boolean):void {
+    this.rollDay();
+    const rows=this.state.reminders??=[];
+    let item=rows.find(r=>r.key===key);
+    if(!item){item={key,count:0,nextAt:this.now()};rows.push(item);}
+    if(today)item.muted=true;else item.nextAt=Math.max(item.nextAt,this.now()+2*HOUR);
+    this.state.lanes.remind.nextAt=this.reminderTime();this.save();
+  }
   private rollDay(): void {
     if (this.state.day === this.day()) return;
     if (this.state.active) this.record(this.state.active, 'cancelled', 'day_changed');
     this.state.active = null;
     this.state.day = this.day();
+    this.state.reminders=undefined;
     for (const action of ACTIONS) {
       const { paused, intervalHours, dayLimit, lastDeliveredAt } = this.state.lanes[action];
       this.state.lanes[action] = { ...freshLane(), paused, intervalHours, dayLimit, lastDeliveredAt };
@@ -112,16 +167,44 @@ export class WakeScheduler {
   }
   snapshot(): WakeState { return structuredClone(this.state); }
   /** Called only by the World timer; conditions are rechecked again by render(). */
-  check(eligible: Record<'write' | 'catch', boolean> & Partial<Record<'remind', boolean>>, idle: boolean): WakeTask | null {
+  check(eligible: Record<'write' | 'catch', boolean> & Partial<Record<'remind', boolean>>, idle: boolean,context:Context={}): WakeTask | null {
+    const first=this.state.lanes.catch;
+    if(first.early && context.firstCatch===false){
+      delete first.early;delete first.frozen;
+      if(this.state.active?.action==='catch' && this.state.active.phase==='queued' && !this.state.active.manual)
+        this.finish('cancelled','already_caught');
+      first.nextAt=null;this.save();
+    }
     // Core may be paused for days: keep just one deferred item, not one per day.
-    if(this.state.active?.phase==='queued' && this.state.active.action==='remind' && !eligible.remind)this.finish('cancelled','conditions_changed');
+    if(this.state.active?.phase==='queued' && this.state.active.action==='remind' &&
+       (!eligible.remind || context.items && !this.dueItems(context.items).length))this.finish('cancelled','conditions_changed');
     if (this.state.active?.phase === 'queued') return null;
     this.rollDay();
     const now = this.now();
+    if(context.items)this.syncItems(context.items,context.present);
     for (const action of ACTIONS) {
       const lane = this.state.lanes[action];
-      if (!eligible[action] || lane.paused || lane.declined || lane.failed || lane.count >= this.validLimit(lane.dayLimit, action)) {
-        if (lane.nextAt !== null) { lane.nextAt = null; this.save(); }
+      if(!this.blocked(action) && action!=='remind' && context.freeze?.[action]){
+        if(lane.nextAt!==null){
+          lane.frozen={at:now,remaining:Math.max(0,lane.nextAt-now)};lane.nextAt=null;this.save();
+        }else if(lane.frozen && now-lane.frozen.at>2*HOUR){delete lane.frozen;delete lane.early;this.save();}
+        continue;
+      }
+      if (!eligible[action] || this.blocked(action)) {
+        if (lane.nextAt !== null || lane.frozen) { lane.nextAt = null;delete lane.frozen;delete lane.early;this.save(); }
+      } else if(action==='remind' && context.items){
+        const next=this.reminderTime(context.items);
+        if(lane.nextAt!==next){lane.nextAt=next;this.save();}
+      } else if(lane.frozen){
+        if(now-lane.frozen.at>2*HOUR)delete lane.early;
+        lane.nextAt=now+(now-lane.frozen.at<=2*HOUR?lane.frozen.remaining:this.delay(false,action));
+        delete lane.frozen;this.save();
+      } else if(action==='catch' && context.firstCatch && !this.state.firstScheduled){
+        this.state.firstScheduled=true;
+        if(this.validInterval(lane.intervalHours,action)===WAKE_POLICIES.catch.interval && lane.count===0){
+          lane.early=true;lane.nextAt=now+this.delay(true,action);
+        }else lane.nextAt??=now+this.delay(false,action);
+        this.save();
       } else if (lane.nextAt === null) { lane.nextAt = now + this.delay(false, action); this.save(); }
     }
     const active = this.state.active;
@@ -139,7 +222,11 @@ export class WakeScheduler {
       now - this.state.lastInviteAt >= (action === 'remind' ? 0.5 : 1) * HOUR &&
       this.state.lanes[action].nextAt !== null && now >= this.state.lanes[action].nextAt!);
     if (!due.length) return null;
-    const action = due.sort((a, b) => this.state.lanes[a].nextAt! - this.state.lanes[b].nextAt!)[0];
+    const priority=(a:WakeAction,b:WakeAction)=>this.state.lanes[a].nextAt!-this.state.lanes[b].nextAt! ||
+      this.state.lanes[a].count-this.state.lanes[b].count;
+    due.sort(priority);
+    const ties=due.filter(k=>priority(k,due[0])===0);
+    const action=ties.length===1?ties[0]:ties[Math.min(ties.length-1,Math.floor(this.random()*ties.length))];
     const task: WakeTask = { id: randomUUID(), action, phase: 'queued', attempts: 0, createdAt: now, dueAt: now };
     this.state.active = task; this.save(); return { ...task };
   }
@@ -159,7 +246,7 @@ export class WakeScheduler {
   }
   /** A human request takes priority over an automatic invitation that has not been delivered. */
   supersedeQueued(): void {
-    if(this.state.active?.phase==='queued'&&!this.state.active.manual)this.finish('cancelled','explicit_invitation');
+    if(this.state.active && ['queued','retry'].includes(this.state.active.phase)&&!this.state.active.manual)this.finish('cancelled','explicit_invitation');
   }
   configure(action: WakeAction, hours: number, dayLimit?: number): void {
     const policy = WAKE_POLICIES[action];
@@ -169,7 +256,12 @@ export class WakeScheduler {
     const changed = this.validInterval(lane.intervalHours, action) !== hours;
     lane.intervalHours = hours;
     if (dayLimit !== undefined) lane.dayLimit = dayLimit;
-    if (changed && lane.nextAt !== null) lane.nextAt = this.now() + this.delay(false, action);
+    if(changed){
+      delete lane.frozen;delete lane.early;
+      if(lane.nextAt!==null)lane.nextAt=this.now()+this.delay(false,action);
+      if(action==='remind')for(const item of this.state.reminders??[])
+        item.nextAt=Math.max(item.nextAt,(lane.lastDeliveredAt??this.now())+hours*HOUR);
+    }
     this.save();
   }
   private blocked(action: WakeAction): boolean {
@@ -177,10 +269,14 @@ export class WakeScheduler {
     return lane.paused || lane.declined || lane.failed || lane.count >= this.validLimit(lane.dayLimit, action);
   }
   /** A paused Core never calls this. No stale quota/text is queued in its session. */
-  render(id: string, eligible: boolean): boolean {
+  render(id: string, eligible: boolean,items?:string[]): boolean {
     this.rollDay();
     const task = this.state.active;
     if (!task || task.id !== id || task.phase !== 'queued') return false;
+    if(task.action==='remind' && items){
+      task.items=this.dueItems(items);
+      if(!task.items.length)eligible=false;
+    }
     if (!eligible || (task.manual ? this.state.lanes[task.action].paused || this.state.lanes[task.action].declined : this.blocked(task.action))) { this.finish('cancelled', 'conditions_changed'); return false; }
     if(task.action==='remind' && this.state.lanes.remind.lastDeliveredAt){
       const minNext = this.state.lanes.remind.lastDeliveredAt + this.validInterval(this.state.lanes.remind.intervalHours,'remind')*HOUR;
@@ -193,13 +289,25 @@ export class WakeScheduler {
     }
     task.phase = 'rendered'; task.attempts += 1; task.dueAt = this.now() + 10 * 60_000;
     if(task.action!=='remind') {
+      delete this.state.lanes[task.action].early;
       this.state.lastInviteAt = this.now();
       if (!task.manual) this.state.lanes[task.action].count += 1;
     }
     this.save(); return true;
   }
   queueFailed(id: string): void {
-    if (this.state.active?.id === id) this.finish('failed', 'queue_failed');
+    const task=this.state.active;
+    if(task?.id!==id || task.phase!=='queued')return;
+    task.attempts++;
+    if(!task.manual && task.action!=='remind'){
+      const lane=this.state.lanes[task.action];
+      lane.count++;delete lane.early;
+      if(task.attempts<2 && !this.blocked(task.action)){
+        this.record(task,'failed','queue_failed');
+        task.phase='retry';task.dueAt=this.now()+this.delay(true);this.save();return;
+      }
+    }
+    this.finish('failed','queue_failed');
   }
   settled(id: string, outcome: 'delivered' | 'discarded'): void {
     const task = this.state.active;
@@ -207,7 +315,11 @@ export class WakeScheduler {
     if (outcome === 'discarded') { this.finish('declined', 'queue_discarded'); return; }
     if(task.action==='remind') {
       const lane=this.state.lanes.remind;
-      lane.count+=1;lane.lastDeliveredAt=this.now();lane.nextAt=this.now()+this.delay(false,'remind');
+      lane.count+=1;lane.lastDeliveredAt=this.now();
+      for(const item of this.state.reminders??[])if(task.items?.includes(item.key)){
+        item.count++;item.nextAt=this.now()+this.itemDelay(item.count);
+      }
+      lane.nextAt=task.items?this.reminderTime():this.now()+this.delay(false,'remind');
     }
     task.phase = 'delivered'; this.save();
   }
@@ -221,14 +333,15 @@ export class WakeScheduler {
     const task = this.state.active;
     if (!task) return;
     if (task.action === 'remind' && task.phase === 'delivered') { this.finish('completed', 'reminder_delivered'); return; }
-    this.record(task, 'uncompleted', reason);
-    if (task.manual || task.attempts >= 2 || this.state.lanes[task.action].count >= this.validLimit(this.state.lanes[task.action].dayLimit, task.action)) {
-      this.finish('failed', reason); return;
-    }
-    task.phase = 'retry'; task.dueAt = this.now() + this.delay(true); this.save();
+    this.finish('uncompleted',reason);
   }
   success(action: WakeAction): void {
-    if (this.state.active?.action === action) this.finish('completed', 'tool_succeeded');
+    const lane=this.state.lanes[action];
+    delete lane.frozen;delete lane.early;
+    if(this.state.active?.action===action){
+      const pending=['queued','retry'].includes(this.state.active.phase);
+      this.finish(pending?'cancelled':'completed',pending?'already_handled':'tool_succeeded');
+    }else if(!this.blocked(action)){lane.nextAt=this.now()+this.delay(false,action);this.save();}
   }
   decide(action: WakeAction | undefined, reason: WakeReason): boolean {
     this.rollDay();
@@ -254,6 +367,7 @@ export class WakeScheduler {
   pause(action: WakeAction, paused: boolean): void {
     this.rollDay();
     const lane = this.state.lanes[action];
+    delete lane.frozen;delete lane.early;
     lane.paused = paused; lane.nextAt = paused ? null : this.now() + this.delay(false, action);
     if (!paused) { lane.declined = false; lane.failed = false; }
     if (paused && this.state.active?.action === action) this.finish('paused', 'user_paused');
@@ -264,9 +378,11 @@ export class WakeScheduler {
     if (!task) return;
     this.record(task, result, reason);
     const lane = this.state.lanes[task.action];
-    if (result === 'failed') lane.failed = true;
+    if (result === 'failed' && !task.manual) lane.failed = true;
     if (result === 'declined') lane.declined = true;
     if(task.action!=='remind'||!lane.lastDeliveredAt)lane.nextAt = this.now() + this.delay(false, task.action);
+    if(lane.paused || lane.declined || lane.failed)lane.nextAt=null;
+    delete lane.early;
     this.state.active = null; this.save();
   }
 }

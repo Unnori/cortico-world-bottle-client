@@ -38,7 +38,7 @@ let tab: string | undefined;
 const evaluate = async (code: string) => (await rpc('/eval?target=' + tab, code)).value;
 const mailbox = (code: string) => evaluate('document.getElementById("mailbox").contentWindow.eval(' + JSON.stringify(code) + ')');
 const wait = async (code: string) => { for (let i = 0; i < 100; i++) { try { if (await mailbox(code)) return; } catch {} await new Promise(r => setTimeout(r, 150)); } throw Error('Timeout: ' + code); };
-const output = resolve('../../scratch/bottle-reader'); mkdirSync(output, { recursive: true });
+const output = resolve('../../../04_Lab/_scratch/bottle-reader'); mkdirSync(output, { recursive: true });
 try {
   tab = (await rpc('/new', base + '/fixture')).targetId;
   await wait('!!document.getElementById("reader-toggle")');

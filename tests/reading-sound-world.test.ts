@@ -149,7 +149,7 @@ it('counts only the returned reply, not the sent original',async()=>{
   expect(store.sent[0]).not.toHaveProperty('readCount');
 });
 
-it('keeps a new reply visible and readable after the original was deleted locally', async () => {
+it('keeps a new reply visible and readable after explicitly choosing to delete only the local original', async () => {
   const page = h.world.pageDeps();
   await callTool(h.world, 'bottle_write', { title: '写给远方', text: '原信正文。' });
   expect((await page.send('letter')).ok).toBe(true);
@@ -159,7 +159,7 @@ it('keeps a new reply visible and readable after the original was deleted locall
     method: 'POST', path, token, ip: '10.0.0.9', body,
   });
   expect(call('/catch').body).toMatchObject({ letterId });
-  expect((await page.forget(letterId)).ok).toBe(true);
+  expect((await page.forget(letterId,'page',true)).ok).toBe(true);
   expect(call('/reply', { letterId, body: '海那边的回音。' }).status).toBe(200);
   await callTool(h.world, 'bottle_mailbox');
 
@@ -244,7 +244,8 @@ it('remote reply drafts and rewrites stay in the browser; local catches still no
   await callTool(h.world,'bottle_reply',{text:'谢谢你的来信。'});expect(card.draft).not.toHaveBeenCalled();
   expect((await h.world.pageDeps().rewrite('reply','remote')).ok).toBe(true);
   await callTool(h.world,'bottle_reply',{text:'愿你今晚安睡。'});expect(card.draft).not.toHaveBeenCalled();
-  await h.world.pageDeps().dismiss();
+  expect((await h.world.pageDeps().discard('reply')).ok).toBe(true);
+  expect((await h.world.pageDeps().dismiss()).ok).toBe(true);
   h.throwAs('another','另一封正常桌面通知。');await callTool(h.world,'bottle_catch');
   expect(card.held).toHaveBeenCalledTimes(1);
 });

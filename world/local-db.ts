@@ -11,6 +11,7 @@ import { checkStationery } from '../shared/stationery.ts';
 
 export const LOCAL_DB_NAME = 'bottle-local.sqlite';
 export const LEGACY_DOCUMENTS = ['bottle-id.json','bottle-state.json','bottle-draft.json','bottle-letterbook.json','bottle-notes.json','bottle-stars.json','bottle-wake.json','bottle-appearance.json','bottle-host-theme.json','bottle-font-map.json','bottle-font-catalog.json'] as const;
+export const LOCAL_EXTRA_DOCUMENTS = ['bottle-language.json','parentDraft','privateDevices','tideReminder'] as const;
 export const LEGACY_ASSETS = { 'bottle-my-fonts':'font', 'bottle-backgrounds':'background' } as const;
 export type AssetKind = 'font'|'background'|'sound'|'doodle';
 export interface LocalAsset { kind:AssetKind; id:string; name:string; mime:string; bytes:Buffer; metadata:Record<string,unknown> }
@@ -26,13 +27,26 @@ function sqlite(file:string):DatabaseSync {
   try {
     db.exec('PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;');
     const version=Number((db.prepare('PRAGMA user_version').get() as Row).user_version);
-    if(version>1)throw Error('这份本机数据库由更新版本创建，请使用对应的新版本，原数据未改动。');
+    if(version>2)throw Error('这份本机数据库由更新版本创建，请使用对应的新版本，原数据未改动。');
     db.exec(`CREATE TABLE IF NOT EXISTS local_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS local_documents(key TEXT PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS local_records(bucket TEXT NOT NULL,id TEXT NOT NULL,ordinal INTEGER NOT NULL,json TEXT NOT NULL,PRIMARY KEY(bucket,id));
       CREATE INDEX IF NOT EXISTS local_record_order ON local_records(bucket,ordinal);
       CREATE TABLE IF NOT EXISTS local_assets(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,mime TEXT NOT NULL,sha256 TEXT NOT NULL,metadata TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(kind,id));
-      INSERT OR IGNORE INTO local_meta VALUES('revision','0'); PRAGMA user_version=1;`);
+      CREATE TABLE IF NOT EXISTS local_translations(
+        letter_id TEXT NOT NULL,
+        part TEXT NOT NULL,
+        lang TEXT NOT NULL,
+        title TEXT,
+        body TEXT NOT NULL,
+        signature TEXT,
+        source TEXT NOT NULL,
+        source_sha TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(letter_id, part, lang)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS local_translations_letter ON local_translations(letter_id);
+      INSERT OR IGNORE INTO local_meta VALUES('revision','0'); PRAGMA user_version=2;`);
     return db;
   } catch(e) {db.close();throw e;}
 }
@@ -58,7 +72,7 @@ export function readDocumentFrom(db:DatabaseSync,key:string):any {
   return doc(db,key);
 }
 export function writeDocumentTo(db:DatabaseSync,key:string,value:any):void {
-  if(!LEGACY_DOCUMENTS.includes(key as any)&&!/^device:[a-z0-9-]{1,64}$/.test(key))throw Error('Unknown local document');
+  if(!(LEGACY_DOCUMENTS as readonly string[]).includes(key)&&!(LOCAL_EXTRA_DOCUMENTS as readonly string[]).includes(key)&&!/^device:[a-z0-9-]{1,64}$/.test(key))throw Error('Unknown local document');
   if(key==='bottle-letterbook.json'){
     setDoc(db,'held',value?.held??null);
     for(const [field,bucket] of [['sent','sent'],['received','received'],['replies','reply']])replaceRows(db,bucket,Array.isArray(value?.[field])?value[field]:[]);
@@ -99,6 +113,7 @@ export function validateLegacyDocument(key:string,value:unknown):void {
     optional(v,'readCount',n=>Number.isSafeInteger(n)&&n>=0,path);
     for(const field of ['seed','dead','pickedNoticed','stationeryRejected','myReplyStationeryRejected'])optional(v,field,n=>typeof n==='boolean',path);
     for(const field of ['stationery','myReplyStationery'])optional(v,field,n=>checkStationery(n).ok,path);
+    optional(v,'translations',n=>object(n)&&Object.values(n).every(item=>object(item)&&text(item.body)),path);
     rows(v,'unsentReplies','draftId',(reply,replyPath)=>{
       if(!text(reply.body)||!time(reply.at))fail(replyPath);
       optional(reply,'stationery',n=>checkStationery(n).ok,replyPath);
@@ -135,7 +150,7 @@ export function validateLegacyDocument(key:string,value:unknown):void {
     if(v.schemaVersion!==1)fail('schemaVersion');
     rows(v,'notes','id',(n,path)=>{
       const at=typeof n.at==='string'?Date.parse(n.at):NaN,expires=typeof n.expiresAt==='string'?Date.parse(n.expiresAt):NaN;
-      if(!id(n.letterId)||!text(n.from)||!checkNote(n.body).ok||!Number.isFinite(at)||!Number.isFinite(expires)||expires<=at||expires>at+NOTE_TTL_MS)fail(path);
+      if(!id(n.letterId)||!text(n.from)||!checkNote(n.body,'weighted').ok||!Number.isFinite(at)||!Number.isFinite(expires)||expires<=at||expires>at+NOTE_TTL_MS)fail(path);
       optional(n,'direction',n=>n==='sent',path);optional(n,'delivery',n=>['pending','sent','unconfirmed'].includes(n),path);
       optional(n,'readAt',time,path);optional(n,'receivedAt',time,path);optional(n,'imported',n=>typeof n==='boolean',path);
     });
@@ -181,7 +196,7 @@ function migration(db:DatabaseSync,dir:string):void {
       const read=readDocumentFrom(db,key);
       // Structured stores normalize old wrappers; all other source values must round-trip exactly.
       if(!['bottle-letterbook.json','bottle-draft.json','bottle-notes.json','bottle-stars.json'].includes(key)&&JSON.stringify(read)!==JSON.stringify(value))throw Error('Migration verification failed');
-      const source=value as any;
+      const source=value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
       const pairs=key==='bottle-letterbook.json'?[['sent','sent'],['received','received'],['replies','replies']]:key==='bottle-notes.json'?[['notes','notes'],['forgotten','forgotten']]:key==='bottle-stars.json'?[['stars','stars']]:[];
       for(const [a,b] of pairs)if(JSON.stringify(Array.isArray(source?.[a])?source[a]:[])!==JSON.stringify(read[b]))throw Error('Migration record verification failed: '+key);
       if(key==='bottle-letterbook.json'&&JSON.stringify(source?.held??null)!==JSON.stringify(read.held))throw Error('Migration held verification failed');
@@ -205,6 +220,8 @@ export function localTransaction<T>(dir:string,run:(db:DatabaseSync)=>T):T {
   });
 }
 export function localRevision(dir:string):number{return withDatabase(dir,db=>Number(meta(db,'revision')??0));}
+export function readLocalMeta(dir:string,key:string):string|undefined{return withDatabase(dir,db=>meta(db,key));}
+export function writeLocalMeta(dir:string,key:string,value:string):void{localTransaction(dir,db=>setMeta(db,key,value));}
 export function readLocalDocument(path:string):any{return withDatabase(dirname(path),db=>readDocumentFrom(db,basename(path)));}
 export function writeLocalDocument(path:string,value:unknown):void{localTransaction(dirname(path),db=>writeDocumentTo(db,basename(path),value));}
 export function readSetting(dir:string,key:string):any{return withDatabase(dir,db=>doc(db,key));}
@@ -233,6 +250,18 @@ export function localBackups(dir:string):Array<{id:string;bytes:number;at:number
 }
 export function readLocalBackup(dir:string,id:unknown):Buffer{if(!backupId(id)||!localBackups(dir).some(b=>b.id===id))throw Error('找不到这份备份');return readFileSync(join(dir,'bottle-backups',id));}
 export function deleteLocalBackup(dir:string,id:unknown):void{readLocalBackup(dir,id);unlinkSync(join(dir,'bottle-backups',id as string));}
+export function deleteTranslationsFrom(db:DatabaseSync,letterId?:string,keepLetterId?:string):void {
+  if(letterId){db.prepare('DELETE FROM local_translations WHERE letter_id=?').run(letterId);return;}
+  if(keepLetterId){db.prepare('DELETE FROM local_translations WHERE letter_id<>?').run(keepLetterId);return;}
+  db.exec('DELETE FROM local_translations');
+}
+export function deleteTranslationPartFrom(db:DatabaseSync,letterId:string,part:string):void {
+  db.prepare('DELETE FROM local_translations WHERE letter_id=? AND part=?').run(letterId,part);
+}
+export function deleteNoteTranslationsFrom(db:DatabaseSync,letterId?:string):void {
+  if(letterId){db.prepare("DELETE FROM local_translations WHERE letter_id=? AND part LIKE 'note:%'").run(letterId);return;}
+  db.exec("DELETE FROM local_translations WHERE part LIKE 'note:%'");
+}
 export function localStorageStatus(dir:string):{engine:string;revision:number;migration:unknown;retainedSources:string[];backups:ReturnType<typeof localBackups>}{
   return withDatabase(dir,db=>({engine:'SQLite',revision:Number(meta(db,'revision')),migration:JSON.parse(meta(db,'migration')??'null'),retainedSources:LEGACY_DOCUMENTS.filter(name=>existsSync(join(dir,name))),backups:localBackups(dir)}));
 }

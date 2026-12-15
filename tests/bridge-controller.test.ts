@@ -85,7 +85,8 @@ it('together remains read-only for held and archived letters and uses truthful e
 it('rewrites through the model and rejects stale discard confirmations',async()=>{
   await setup();const old=await stage();
   expect((await action('rewrite',old)).status).toBe(200);
-  expect(host.last('bottle.rewrite')?.origin).toBe('external');
+  expect(host.last('bottle.request')?.origin).toBe('external');
+  expect(host.last('bottle.request')?.meta?.action).toBe('rewrite');
   await call('bottle_write',{text:'桌宠的新稿'});
   expect(store().letterDraft.revision).toBe(2);
   expect((await action('discard',old)).status).toBe(409);

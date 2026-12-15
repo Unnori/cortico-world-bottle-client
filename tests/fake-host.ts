@@ -44,7 +44,8 @@ export class FakeHost implements WorldHost {
     world.onEventsSettled(delivered, 'delivered');
     return delivered;
   }
-  reportUsage(): void {}
+  cognition?: WorldHost['cognition'];
+  reportUsage: WorldHost['reportUsage'] = () => {};
 
   async pushEvent(
     e: Omit<EventEnvelope, 'cursor' | 'origin' | 'contextDelivery' | 'blobs'> & { origin?: 'internal' | 'external' },

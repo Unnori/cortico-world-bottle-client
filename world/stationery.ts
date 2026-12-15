@@ -87,12 +87,19 @@ export function stationeryDelivery(value: Stationery | undefined, quota: Quota |
   if (!value) return { notice: '', mode: 'full' };
   if (!quota?.stationery) return { notice: '当前海边不支持装饰，已降级为纯正文，完整排版保留在本机。', mode: 'plain' };
   if (value.v === 1 || quota.stationery_layout === 2) return { stationery: value, notice: '', mode: 'full' };
+  const stationery = legacyStationery(value);
+  return { ...(stationery ? { stationery } : {}), mode: 'legacy',
+    notice: '当前海边只支持旧版装饰，已降级为单图角落样式，完整排版保留在本机。' };
+}
+
+/** Reuse the same rendering when checking the signature of a restored letter. */
+export function legacyStationery(value: Stationery): Stationery | undefined {
+  if (value.v === 1) return value;
   const first = value.decorations?.[0];
   let svg: string | undefined = first?.customSvg;
   if (first?.doodle && first.color) svg = doodleAsset(first.doodle, undefined, first.color)?.bytes.toString('utf8');
   const legacy: Stationery = { v: 1, ...(value.paper ? { paper: value.paper } : {}),
     ...(svg ? { customSvg: svg } : first?.doodle ? { doodle: first.doodle } : {}) };
   const checked = checkStationery(legacy);
-  return { ...(checked.ok && checked.value ? { stationery: checked.value } : {}), mode: 'legacy',
-    notice: '当前海边只支持旧版装饰，已降级为单图角落样式，完整排版保留在本机。' };
+  return checked.ok ? checked.value ?? undefined : undefined;
 }

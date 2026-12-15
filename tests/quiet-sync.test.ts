@@ -3,7 +3,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {callTool,makeHarness,type Harness} from './helpers.ts';
 import {FakeHost} from './fake-host.ts';
 import {handlePage} from '../world/page.ts';
-import {draftStatus} from '../shared/draft-status.ts';
+import {draftStatus} from '../world/draft-status.ts';
 import {mkdirSync,rmdirSync} from 'node:fs';
 import {join} from 'node:path';
 

@@ -23,7 +23,7 @@ const evaluate=async(code:string)=>(await rpc('/eval?target='+tab,code)).value;
 const inMail=(code:string)=>evaluate('document.getElementById("mailbox").contentWindow.eval('+JSON.stringify(code)+')');
 async function until(code:string){for(let n=0;n<70;n++){try{if(await inMail(code))return;}catch{}await pause(100);}throw Error('Timed out: '+code);}
 const refresh=async()=>{await inMail("document.dispatchEvent(new Event('visibilitychange'));true");await pause(200);};
-const out=resolve('../../scratch/bottle-080-evidence');mkdirSync(out,{recursive:true});
+const out=resolve('../../../04_Lab/_scratch/bottle-080-evidence');mkdirSync(out,{recursive:true});
 try{
  await new Promise<void>(r=>server.listen(18885,'127.0.0.1',r));
  tab=(await rpc('/new','http://127.0.0.1:18885/fixture')).targetId;

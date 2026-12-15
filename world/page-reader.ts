@@ -1,13 +1,24 @@
+import { ZH_LOCALE, formatMessage } from './locales/index.ts';
+import { renderInlineSvg } from './icons.ts';
+
+type Translator = (key: string, vars?: Readonly<Record<string, string | number>>) => string;
+const defaultT: Translator = (key, vars) => formatMessage(ZH_LOCALE[key] ?? key, vars);
+const esc = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 /** Reading size is device-local and deliberately independent of mailbox appearance. */
-export const readerHtml = `
-<aside class="reader-tools" id="reader-tools" aria-label="信件阅读设置">
+export function renderReaderHtml(t: Translator = defaultT): string {
+  return `
+<aside class="reader-tools" id="reader-tools" aria-label="${esc(t('reader.toolsAria'))}" data-i18n-aria="reader.toolsAria">
   <span id="reader-safe-area" class="reader-safe-area" aria-hidden="true"></span>
-  <button id="reader-toggle" class="reader-toggle" type="button" aria-expanded="false" aria-controls="reader-panel" aria-label="调整信件字号"><span class="reader-label" aria-hidden="true">Aa</span><span class="reader-label">字号</span><svg class="reader-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  <button id="reader-toggle" class="reader-toggle" type="button" aria-expanded="false" aria-controls="reader-panel" aria-label="${esc(t('reader.toggleAria'))}" data-i18n-aria="reader.toggleAria"><span class="reader-label" aria-hidden="true">Aa</span><span class="reader-label" data-i18n="reader.label">${esc(t('reader.label'))}</span>${renderInlineSvg('nori-caret-right', 'reader-arrow', '', 'mini')}</button>
   <div id="reader-panel" class="reader-panel" hidden>
-    <div class="reader-heading"><label for="reader-size">正文字号</label><output id="reader-size-value" for="reader-size">26 px</output></div>
+    <div class="reader-heading"><label for="reader-size" data-i18n="reader.heading">${esc(t('reader.heading'))}</label><output id="reader-size-value" for="reader-size">26 px</output></div>
     <input id="reader-size" type="range" min="18" max="40" step="1" value="26">
   </div>
 </aside>`;
+}
+
+export const readerHtml = renderReaderHtml();
 
 export const readerStyles = `
   .reader-tools { position:fixed; z-index:30; left:max(8px,env(safe-area-inset-left)); top:50%; width:44px; }
@@ -16,7 +27,7 @@ export const readerStyles = `
   #bottle-mailbox .reader-tools[data-dragging=true] .reader-toggle { cursor:grabbing; transform:none; }
   #bottle-mailbox .reader-toggle:focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
   .reader-toggle .reader-label:first-child { font:20px Georgia,serif; }
-  .reader-arrow { display:none; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .reader-arrow { display:none; width:18px; height:18px; fill:currentColor; stroke:none; }
   .reader-tools[data-compact=true] { width:28px; }
   #bottle-mailbox .reader-tools[data-compact=true] .reader-toggle { min-height:44px; padding:10px 4px; border-radius:8px; }
   .reader-tools[data-compact=true] .reader-label { display:none; }
@@ -173,7 +184,8 @@ export const readerScript = String.raw`
     size = Math.max(18, Math.min(40, Math.round(size)));
     document.documentElement.style.setProperty('--letter-size', size + 'px');
     readerSize.value = String(size);
-    readerSize.setAttribute('aria-valuetext', size + ' 像素');
+    var valueText = typeof tr === 'function' ? tr('reader.valueText', '{size} 像素', { size: size }) : size + ' 像素';
+    readerSize.setAttribute('aria-valuetext', valueText);
     document.getElementById('reader-size-value').textContent = size + ' px';
     if (persist) savePref('bottle-reading-size', String(size));
   }

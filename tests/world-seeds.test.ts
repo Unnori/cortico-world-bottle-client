@@ -196,5 +196,5 @@ it.each(['human', 'bot'] as const)('%s 打捞的群岛来信收好时，也沿�
   expect(await world.pageDeps().dismiss()).toMatchObject({ ok: true, message: '收好了。' });
   expect(world.pageDeps().snapshot().held).toBeNull();
   expect(world.pageDeps().snapshot().received[0]!.outcome).toBe('dismissed');
-  expect(host.events.slice(before).filter(event => event.type === 'bottle.dismissed')).toHaveLength(actor === 'human' ? 0 : 1);
+  expect(host.events.slice(before).filter(event => event.type === 'bottle.status' && event.meta?.kind === 'dismissed')).toHaveLength(actor === 'human' ? 0 : 1);
 });

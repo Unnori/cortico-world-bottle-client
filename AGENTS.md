@@ -17,7 +17,7 @@
 
 - systemMailNotice=false 只停止系统信提醒和自动阅读，不删除或拒收信册内容；延迟投递前重验。headlessQuoteBody 默认 false，自动阅读正文转述受实时设置控制，手动问原文仍可回答。
 - pollIntervalMinutes 默认 10、范围 1—60。启动和后台 syncSea 合并请求；本地页面、status、纸条读取不得绕过间隔。POST /sync 汇总额度/公告、回信、纸条与完整系统信；只有明确 404/405/501 才回退旧接口，网络故障不扩大请求。ACK 必须在本地持久成功之后，随下次同步提交，不重投信件。
-- 定时写信/打捞（包括自动补试）统一 bottle.scheduled-invitation / piggyback；手动邀请为 bottle.wake / flush，其他明确动作保持 flush。待办为 bottle.reminder / piggyback。已排队的自动邀请不能阻塞有效手动邀请，被替换的旧任务 render 必须失效；不得借更换队列占用手动预算。待办 delivered 后才计数和安排下一次，排队不启动间隔，消失时释放任务。
+- 定时写信/打捞（包括自动补试）统一 bottle.scheduled_invitation / piggyback；手动邀请为 bottle.wake / flush，其他明确动作保持 flush。待办为 bottle.reminder / piggyback。已排队的自动邀请不能阻塞有效手动邀请，被替换的旧任务 render 必须失效；不得借更换队列占用手动预算。待办 delivered 后才计数和安排下一次，排队不启动间隔，消失时释放任务。
 - 延迟通知的相对时间在 render 重算，明确绑定原信寄出时刻，不把探测时刻当成被捡起或回信到达时刻。
 - receivedAt 仅在真实本机接收后记录，随对应往来删除；旧记录不补猜。页面时间低强调到分钟，不递给桌宠。搜索仅本地匹配，不上报。四种草稿状态共享 shared/draft-status.ts，保留 manual/delayed 策略。
 

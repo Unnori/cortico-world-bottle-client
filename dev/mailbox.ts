@@ -18,7 +18,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises';
 import { handlePage, type PageDeps, type PageSnapshot, type PageResult } from '../world/page.ts';
 import type { ReceivedNote } from '../shared/contract.ts';
-import type { SoftHint } from '../shared/hints.ts';
+import type { SoftHint } from '../world/hints.ts';
 import { checkStationery } from '../shared/stationery.ts';
 
 const HOUR = 3_600_000;

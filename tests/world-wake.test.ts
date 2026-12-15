@@ -50,8 +50,8 @@ it.each([3, 11])('服务端沉底上限为 %s 时，事件不声称固定次数'
   await callTool(h.world, 'bottle_catch');
   expect((await h.world.pageDeps().dismiss()).ok).toBe(true);
   expect(h.db.letters[0]!.archivedReason).toBe('sunk');
-  expect(host.last('bottle.dismissed')?.text).toContain('沉底');
-  expect(host.last('bottle.dismissed')?.text).not.toMatch(/五次|八次|\d+\s*次/);
+  expect(host.last('bottle.status')?.meta?.kind).toBe('dismissed'); expect(host.last('bottle.status')?.text).toContain('沉底');
+  expect(host.last('bottle.status')?.text).not.toMatch(/五次|八次|\d+\s*次/);
 });
 
 describe('World 随机邀请接线', () => {
@@ -73,9 +73,10 @@ describe('World 随机邀请接线', () => {
     expect(events[0].text).toMatch(/平常或未理清的感受/);
     expect(events[0].text).not.toContain(String(id));
     rig.world.onTurnEnded();
-    expect((await status()).wake.active?.phase).toBe('retry');
-    await tick(0.5); await host.deliverDeferred(rig.world);
-    expect((await status()).wake.active?.id).toBe(id);
+    expect((await status()).wake.active).toBeNull();
+    await tick(0.5);expect(await host.deliverDeferred(rig.world)).toEqual([]);
+    await tick(1.5);await host.deliverDeferred(rig.world);
+    expect((await status()).wake.active?.id).not.toBe(id);
     await callTool(rig.world, 'bottle_write', { title: '风的声音', text: '刚才听见风碰了碰窗沿。' });
     rig.world.onTurnEnded();
     expect((await status()).wake.history.at(-1)?.result).toBe('completed');
@@ -235,6 +236,8 @@ describe('信箱行动主体、提醒与可调间隔', () => {
     rig.world.onTurnEnded();
     expect((await status()).wake.history.at(-1)).toMatchObject({ action: 'remind', result: 'completed' });
     await tick(); await tick(0.5);
+    expect(host.deferred).toHaveLength(0);
+    await tick(0.5);
     expect(host.deferred).toHaveLength(1);
     expect(host.deferred[0].meta?.action).toBe('remind');
   });
@@ -494,7 +497,7 @@ describe('按打捞者区分归还通知', () => {
     expect(rig.db.letters.find(letter => letter.id === letterId)).toMatchObject({ state: 'floating', throws: 1 });
     const notifications = host.events.slice(before);
     if (actor === 'human') expect(notifications).toEqual([]);
-    else expect(notifications).toEqual([expect.objectContaining({ type: 'bottle.dismissed', meta: { throws: 1, sank: false, counted: true } })]);
+    else expect(notifications).toEqual([expect.objectContaining({ type: 'bottle.status', meta: { kind: 'dismissed', throws: 1, sank: false, counted: true } })]);
   });
   it.each(['human', 'bot'] as const)('%s 捞起的瓶子归还时沉底，也按原打捞者决定是否通知', async actor => {
     const rig = await start();
@@ -506,7 +509,7 @@ describe('按打捞者区分归还通知', () => {
     expect((await rig.world.pageDeps().dismiss()).ok).toBe(true);
     expect(rig.world.pageDeps().snapshot().received[0]!.outcome).toBe('sank');
     expect(rig.db.letters.find(letter => letter.id === letterId)).toMatchObject({ state: 'archived', archivedReason: 'sunk', throws: MAX_THROWS });
-    expect(host.events.slice(before).filter(event => event.type === 'bottle.dismissed')).toHaveLength(actor === 'human' ? 0 : 1);
+    expect(host.events.slice(before).filter(event => event.type === 'bottle.status' && event.meta?.kind === 'dismissed')).toHaveLength(actor === 'human' ? 0 : 1);
   });
 });
 
@@ -570,7 +573,7 @@ it('没有来信和草稿时绝不安排待办提醒', async () => {
   expect((await status()).wake.lanes.remind).toMatchObject({ nextAt: null, count: 0 });
 });
 
-it('持有来信时半小时即可提醒，送达后再等半小时；处理完立即停止', async () => {
+it('持有来信时半小时即可提醒，送达后再等一小时；处理完立即停止', async () => {
   const rig = await start(); const page = rig.world.pageDeps();
   rig.throwAs('peer', '不应出现在提醒中的私密正文。'); await page.request('catch', 'human');
   await tick(); await tick(0.49); expect(host.deferred).toHaveLength(0);
@@ -579,7 +582,7 @@ it('持有来信时半小时即可提醒，送达后再等半小时；处理完�
   const [event] = await host.deliverDeferred(rig.world);
   expect(event.text).not.toContain('不应出现在提醒中的私密正文');
   rig.world.onTurnEnded();
-  await tick(0.49); expect(host.deferred).toHaveLength(0);
+  await tick(0.99); expect(host.deferred).toHaveLength(0);
   await tick(0.01); expect(host.deferred).toHaveLength(1);
   await host.deliverDeferred(rig.world); rig.world.onTurnEnded();
   expect((await status()).wake.lanes.remind.count).toBe(2);

@@ -1,8 +1,8 @@
 {
   "name": "cortico-world-bottle",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "type": "module",
-  "description": "桌宠起草漂流瓶与小纸条，伙伴确认寄出；共读、回信与星笺记忆分别授权。",
+  "description": "你和 Coo 共用一个匿名信箱。你可以亲笔写信，Coo 可以写信、回信和纸条；私人原信和回音分别授权共读。",
   "keywords": [
     "cortico-world",
     "cortico",
@@ -11,7 +11,7 @@
     "anonymous-letter"
   ],
   "license": "MIT",
-  "author": "云纪",
+  "author": "云纪 & 云洄",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Unnori/cortico-world-bottle-client.git"
@@ -41,29 +41,34 @@
     "locales": {
       "zh": {
         "displayName": "漂流瓶",
-        "description": "桌宠起草漂流瓶与小纸条，伙伴确认寄出；共读、回信与星笺记忆分别授权。"
+        "description": "你和 Coo 共用一个匿名信箱。你可以亲笔写信，Coo 可以写信、回信和纸条；私人原信和回音分别授权共读。"
       },
       "en": {
         "displayName": "Message in a Bottle",
-        "description": "Companion-written letters and short notes, partner-confirmed sending, separate read/reply intent and revocable starred-letter memory."
+        "description": "Share an anonymous mailbox with Coo. Write your own letters or invite Coo to draft letters, replies and notes. Choose separately whether to share a personal letter and its reply."
       }
     },
-    "webUiClient": "dist/webui-89e73cff2bde.js",
-    "webUiStyle": "dist/webui-54c96e358147.css"
+    "webUiClient": "dist/webui-d3eb84e4f419.js",
+    "webUiStyle": "dist/webui-92e598a211c1.css",
+    "screenshots": [
+      "assets/screenshots/01-cover.webp"
+    ]
   },
   "files": [
     "world",
-    "dist/webui-89e73cff2bde.js",
-    "dist/webui-54c96e358147.css",
+    "dist/webui-d3eb84e4f419.js",
+    "dist/webui-92e598a211c1.css",
+    "assets/screenshots",
     "shared/contract.ts",
     "shared/stationery.ts",
     "shared/text.ts",
-    "shared/hints.ts",
     "shared/ago.ts",
-    "shared/draft-status.ts",
     "describe.json",
     "README.md",
-    "CHANGELOG.md"
+    "README_en.md",
+    "CHANGELOG.md",
+    "ASSETS_LICENSE.md",
+    "assets/icons/nori"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -71,7 +76,11 @@
     "server": "tsx server/main.ts",
     "dev:mailbox": "tsx dev/mailbox.ts",
     "build:webui": "node scripts/build-webui.mjs",
+    "build": "pnpm run build:webui",
     "typecheck:web": "tsc -p tsconfig.web.json",
+    "check:protocol": "node scripts/sync-shared-protocol.mjs --check",
+    "sync:protocol": "node scripts/sync-shared-protocol.mjs --sync",
+    "verify": "pnpm run check:protocol && pnpm run typecheck && pnpm run typecheck:web && pnpm test && pnpm run build",
     "prepack": "npm run typecheck:web && node scripts/check-font-package.mjs && npm run build:webui",
     "check:running-webui": "node scripts/check-running-webui.mjs"
   },

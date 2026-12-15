@@ -18,8 +18,10 @@ function imageType(bytes: Buffer): { ext: string; mime: string } | null {
   return null;
 }
 export function saveBackground(dataDir: string, input: unknown): string {
-  if (!input || typeof input !== 'object' || typeof (input as any).data !== 'string') throw new Error('Invalid image');
-  const data = (input as {data:string}).data;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid image');
+  const raw = (input as Record<string, unknown>).data;
+  if (typeof raw !== 'string') throw new Error('Invalid image');
+  const data = raw;
   if (data.length > Math.ceil(BACKGROUND_MAX_BYTES / 3) * 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error('Invalid image');
   const bytes = Buffer.from(data, 'base64'), type = imageType(bytes);
   if (!type || bytes.length > BACKGROUND_MAX_BYTES) throw new Error('Invalid image');

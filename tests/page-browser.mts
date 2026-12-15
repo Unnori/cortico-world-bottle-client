@@ -108,7 +108,7 @@ try {
   await sleep(3200);
   assert.equal(await evaluate(tab, "document.getElementById('letterbook').open"), false);
   await evaluate(tab, "document.querySelector('#letterbook > summary').click(); document.querySelector('#mail-list summary').click(); true");
-  const outputDir = resolve('../../scratch/bottle-immersion');
+  const outputDir = resolve('../../../04_Lab/_scratch/bottle-immersion');
   mkdirSync(outputDir, { recursive: true });
   await rpc('/screenshot?target=' + tab + '&file=' + encodeURIComponent(resolve(outputDir, 'desktop.png')));
   const mobile = (await rpc('/new', 'http://127.0.0.1:' + port + '/')).targetId;

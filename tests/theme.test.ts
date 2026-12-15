@@ -67,7 +67,7 @@ it('persists own preferences and rejects unsupported values without overwriting 
 });
 
 it('uses the same Bottle-owned palettes for native cards and the mailbox',()=>{
-  for(const theme of ['ocean','paper','epistle'] as const){
+  for(const theme of ['unnori','ocean','paper','epistle'] as const){
     const appearance=cardAppearance({theme,mode:'system'});
     expect(appearance.palettes).toEqual(MAILBOX_PALETTES[theme]);
     for(const palette of Object.values(appearance.palettes))

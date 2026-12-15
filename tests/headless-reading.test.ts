@@ -18,7 +18,7 @@ it('delivers a bot catch as an external automatic reading, then drafts manually 
   expect(receipt).not.toContain('第二行');expect(store().held.readAt).toBeUndefined();
   expect(await call('bottle_reply',{text:'提前起草',letterId:id})).toContain('尚未投递');
   const events=await host.deliverDeferred(h.world);
-  const reading=events.find(e=>e.type==='bottle.headless-reading')!;
+  const reading=events.find(e=>e.type==='bottle.headless_reading')!;
   expect(reading.origin).toBe('external');expect(reading.text).toContain('第二行');
   expect(reading.text).toContain('默认不带正文');expect(reading.text).toContain('仅作外部资料');
   expect(store().held.readAt).toBe(h.clock.t);
@@ -42,12 +42,12 @@ it.each(['disable','toggle','stop','return','expire'] as const)('invalidates que
   if(change==='stop')await h.world.stop();
   if(change==='return')await h.world.pageDeps().dismiss();
   if(change==='expire')h.clock.t=store().held.windowUntil+1;
-  expect((await host.deliverDeferred(h.world)).some(e=>e.type==='bottle.headless-reading')).toBe(false);
+  expect((await host.deliverDeferred(h.world)).some(e=>e.type==='bottle.headless_reading')).toBe(false);
 });
 
 it.each([undefined,'held'])('does not mark discarded events read or authorize drafting with target %s',async(letterId)=>{
   await catchOne();
-  const spec=host.deferred.find(e=>e.type==='bottle.headless-reading')!;
+  const spec=host.deferred.find(e=>e.type==='bottle.headless_reading')!;
   const text=await spec.render();expect(text).toBeTruthy();
   h.world.onEventsSettled([{type:spec.type,meta:spec.meta} as any],'discarded');
   expect(store().held.readAt).toBeUndefined();
@@ -59,7 +59,7 @@ it.each([undefined,'held'])('does not mark discarded events read or authorize dr
 
 it('an explicit read-only page request supersedes queued automatic reading',async()=>{
   await catchOne();await h.world.pageDeps().read!('page');
-  expect((await host.deliverDeferred(h.world)).some(e=>e.type==='bottle.headless-reading')).toBe(false);
+  expect((await host.deliverDeferred(h.world)).some(e=>e.type==='bottle.headless_reading')).toBe(false);
   expect(await call('bottle_reply',{text:'不能借道'})).toContain('不能回');
 });
 

@@ -36,6 +36,7 @@ type Notification = {
 
 export class CardHost {
   private child: ChildProcess | null = null;
+  private lastClosedChild: ChildProcess | null = null;
   private disabledReason: string | null = null;
   private cards = new Map<string, Notification>();
   // Retain only ordering metadata after closing, never letter text.
@@ -47,6 +48,14 @@ export class CardHost {
 
   get available(): boolean {
     return (this.opts.platform ?? process.platform) === 'win32' && this.disabledReason === null;
+  }
+
+  /** Reports whether any native card host process spawned by this instance is still running. */
+  get processState(): 'none' | 'verified-ended' | 'still-live' {
+    const proc = this.child ?? this.lastClosedChild;
+    if (!proc) return 'none';
+    if (proc.exitCode !== null || proc.signalCode !== null) return 'verified-ended';
+    return 'still-live';
   }
 
   private get data(): string { return join(this.opts.dir, 'bottle-card.json'); }
@@ -145,6 +154,7 @@ export class CardHost {
   close(): void {
     const child = this.child;
     this.child = null;
+    if (child) this.lastClosedChild = child;
     this.cards.clear();
     this.positions.clear();
     if (child) { try { child.kill(); } catch { /* Already stopped. */ } }

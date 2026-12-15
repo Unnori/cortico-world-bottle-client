@@ -3,6 +3,7 @@ import { starStyles } from './page-stars.ts';
 import { readerStyles } from './page-reader.ts';
 import { slipGeometry, slipLayout } from './page-slip.ts';
 import { paletteDeclarations } from './appearance.ts';
+import { unnoriThemeStyles } from './page-theme-unnori.ts';
 /** 信纸、邮戳与海水色；网页布局独立于 Windows 原生卡片。 */
 export const pageStyles = `
   :root {
@@ -16,7 +17,9 @@ export const pageStyles = `
     --backdrop:#17254366; --shadow:0 3px 8px #20366104,0 18px 50px #20366109;
     --motion:280ms; --ease:cubic-bezier(.2,.7,.2,1);
     --rule:1px solid var(--line); --rule-dash:1px dashed var(--line);
-    --serif:Georgia,"Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif;
+    --sans:"Segoe UI Variable Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    --display:"Segoe UI Variable Display","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    --serif:"LXGW WenKai","Kaiti SC","STKaiti","KaiTi","PingFang SC","Microsoft YaHei UI",Georgia,serif;
     --slip-stock:linear-gradient(178deg,#fff9dc 0%,#fdf1c4 100%); --slip-ink:#5a4520; --slip-fold-color:#f1dda2;
   }
   :root[data-theme="paper"] {
@@ -71,7 +74,7 @@ export const pageStyles = `
   .background-layer.visible { opacity:1; }
   * { box-sizing:border-box; }
   html { color-scheme:light; }
-  body#bottle-mailbox { margin:0; background:radial-gradient(ellipse at 80% 0%,var(--wash-a),transparent 45%),radial-gradient(ellipse at 0% 45%,var(--wash-b),transparent 50%),var(--paper); color:var(--ink); font:15px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; padding:0 32px 48px; }
+  body#bottle-mailbox { margin:0; background:radial-gradient(ellipse at 80% 0%,var(--wash-a),transparent 45%),radial-gradient(ellipse at 0% 45%,var(--wash-b),transparent 50%),var(--paper); color:var(--ink); font:15px/1.65 var(--sans); padding:0 32px 48px; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
   button,input,select { font:inherit; }
   button { cursor:pointer; }
   button:disabled { cursor:default; opacity:.48; }
@@ -82,13 +85,17 @@ export const pageStyles = `
   .brand { min-width:0; display:flex; align-items:center; gap:12px; }
   .brand-mark { flex:none; display:grid; place-items:center; width:48px; height:48px; color:var(--accent-text,var(--accent)); }
   .brand-mark img { display:block; width:100%; height:100%; object-fit:contain; }
-  .brand h1 { margin:0; font:600 19px Georgia,"Songti SC",serif; letter-spacing:.15em; }
+  .brand h1 { margin:0; font:600 19px var(--display); letter-spacing:.12em; }
   .brand small { display:block; margin-top:4px; font-size:9px; letter-spacing:.23em; color:var(--muted); }
   .masthead .sub { font-size:12px; letter-spacing:.12em; color:var(--muted); }
-  .icon { width:24px; height:24px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .icon { width:24px; height:24px; flex:none; fill:currentColor; stroke:none; }
+  .summary-with-icon { display:inline-flex; align-items:center; gap:6px; vertical-align:middle; }
+  .summary-icon { width:15px; height:15px; flex:none; fill:currentColor; stroke:none; opacity:.82; vertical-align:calc(0.5cap - 0.5em - 0.02em); }
+  .external-icon { width:13px; height:13px; flex:none; fill:currentColor; stroke:none; opacity:.68; vertical-align:calc(0.5cap - 0.5em - 0.02em); }
+  .feedback-path:hover .external-icon { opacity:1; }
   .hero { display:grid; grid-template-columns:1fr 300px; gap:24px; align-items:center; padding:42px 12px 28px; }
   .eyebrow { font-size:11px; letter-spacing:.17em; color:var(--accent-text,var(--accent)); margin-bottom:12px; }
-  .hero h2 { margin:0 0 14px; font:400 clamp(27px,3.5vw,40px)/1.45 Georgia,"Songti SC",serif; letter-spacing:.06em; }
+  .hero h2 { margin:0 0 14px; font:600 clamp(27px,3.5vw,40px)/1.4 var(--display); letter-spacing:.04em; }
   .hero p { margin:0; color:var(--muted); font-size:14px; }
   .hero-art { position:relative; height:175px; display:grid; place-items:center; pointer-events:none; }
   .envelope-art { width:225px; height:138px; position:relative; border:1px solid var(--line); border-radius:5px; background:linear-gradient(148deg,transparent 49.5%,var(--soft) 50%,transparent 50.5%),linear-gradient(32deg,var(--soft) 49.5%,var(--edge) 50%,var(--card) 50.5%); box-shadow:0 18px 25px color-mix(in srgb,var(--ink) 12%,transparent); transform:rotate(-8deg); animation:arrive .8s ease both; }
@@ -109,7 +116,7 @@ export const pageStyles = `
   .action-main:active:not(:disabled) { transform:translateY(1px); }
   #action-note { margin:0; max-width:250px; color:var(--muted); font-size:12px; }
   .tide { display:flex; gap:8px; flex-wrap:wrap; }
-  .chip { font-size:11px; color:var(--muted); border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:5px 10px; }
+  .chip { font-size:11px; font-variant-numeric:tabular-nums; color:var(--muted); border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:5px 10px; }
   .chip b { color:var(--ink); font-weight:600; }
   .chip.spent { color:var(--accent-text,var(--seal)); }
   .desk { padding:25px 0 30px; border-top:1px solid var(--line); }
@@ -119,9 +126,9 @@ export const pageStyles = `
   #stage { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap:20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:5px 16px 16px 16px; box-shadow:var(--shadow); padding:28px 30px; position:relative; overflow:hidden; }
   .card::before { content:''; position:absolute; left:0; top:0; bottom:0; width:4px; background:var(--edge); }
-  .title { margin:0 0 18px; font:500 21px/1.5 Georgia,"Songti SC",serif; overflow-wrap:anywhere; }
-  .letter, .letter.small { font:var(--letter-size,26px)/1.85 Georgia,"Songti SC","Noto Serif CJK SC",serif; white-space:pre-wrap; overflow-wrap:anywhere; padding:18px 0 24px; max-width:680px; margin-inline:auto; text-align:start; }
-  .letter-signature { font:var(--letter-size,26px)/1.85 Georgia,"Songti SC","Noto Serif CJK SC",serif; color:var(--ink); max-width:680px; margin:0 auto 20px; text-align:end; overflow-wrap:anywhere; white-space:pre-wrap; }
+  .title { margin:0 0 18px; font:600 20px/1.5 var(--display); overflow-wrap:anywhere; }
+  .letter, .letter.small { font:var(--letter-size,26px)/1.85 var(--serif); white-space:pre-wrap; overflow-wrap:anywhere; padding:18px 0 24px; max-width:680px; margin-inline:auto; text-align:start; }
+  .letter-signature { font:var(--letter-size,26px)/1.85 var(--serif); color:var(--ink); max-width:680px; margin:0 auto 20px; text-align:end; overflow-wrap:anywhere; white-space:pre-wrap; }
   .meta { margin-top:12px; color:var(--muted); font-size:12px; display:flex; gap:12px; flex-wrap:wrap; }
   .actions { display:flex; align-items:center; gap:10px; margin-top:22px; flex-wrap:wrap; }
   .btn { border:1px solid var(--ink); background:var(--ink); color:var(--paper); border-radius:8px; padding:10px 20px; font-size:13px; transition:transform .2s,box-shadow .2s; }
@@ -131,7 +138,7 @@ export const pageStyles = `
   button[aria-busy=true] { opacity:.6; cursor:wait; }
   button[aria-busy=true]::after { content:''; width:10px; height:10px; display:inline-block; margin-left:7px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite; }
   .empty { padding:12px 4px; color:var(--muted); text-align:center; font-size:13px; }
-  .empty .big { font:23px/1.5 Georgia,"Songti SC",serif; color:var(--ink); margin:8px 0; }
+  .empty .big { font:600 22px/1.5 var(--display); color:var(--ink); margin:8px 0; }
   .empty .icon { display:block; width:45px; height:45px; margin:0 auto 14px; color:var(--accent-text,var(--accent)); }
   .empty-mail { padding:50px 20px; border:1px dashed var(--line); border-radius:12px; background:var(--panel); }
   .notice { border:1px solid color-mix(in srgb,var(--sea) 28%,var(--line)); border-left:3px solid var(--sea); background:var(--sea-soft); padding:12px 18px; border-radius:8px; margin-bottom:18px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
@@ -154,22 +161,29 @@ export const pageStyles = `
   .book { border:1px solid var(--line); border-radius:18px; background:var(--panel); box-shadow:var(--shadow); overflow:hidden; }
   .book > summary { display:flex; align-items:center; gap:12px; list-style:none; padding:23px 28px; background:var(--tint); }
   .book > summary::-webkit-details-marker,.mail > summary::-webkit-details-marker { display:none; }
-  .book-title { font:500 22px Georgia,"Songti SC",serif; letter-spacing:.1em; }
+  .book-title { font:600 20px var(--display); letter-spacing:.08em; }
   .book-count { color:var(--muted); font-size:12px; margin-left:auto; }
   .fold-label { color:var(--accent-text,var(--accent)); font-size:11px; padding-left:12px; }
-  .fold-label::after { content:'展开 ↓'; }
-  .book[open] .fold-label::after { content:'收起 ↑'; }
+  .fold-label::after { content:attr(data-expand); }
+  .book[open] .fold-label::after { content:attr(data-collapse); }
+  .language-settings { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .language-settings p { margin:0 0 8px; font-size:11px; color:var(--muted); }
+  .language-settings select { width:100%; min-height:36px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-size:12px; }
+  .language-settings small { display:block; margin-top:6px; font-size:11px; color:var(--muted); min-height:14px; }
+  .feedback-community { margin:12px 0; padding:10px 12px; border:1px dashed var(--line); border-radius:10px; }
+  .feedback-community > summary { cursor:pointer; font-size:12px; color:var(--accent-text,var(--accent)); }
+  .feedback-community[open] > summary { margin-bottom:10px; }
   .book-layout { display:grid; grid-template-columns:218px minmax(0,1fr); }
   .mail-folders { padding:24px 16px; border-right:1px solid var(--line); background:var(--tint); }
   .folder-label { font-size:10px; letter-spacing:.2em; margin:0 12px 16px; color:var(--muted); }
   .folder { width:100%; display:flex; align-items:center; gap:10px; border:1px solid transparent; background:transparent; color:var(--muted); border-radius:9px; padding:13px 12px; text-align:left; margin-bottom:6px; transition:background .2s,color .2s,transform .2s; }
   .folder .icon { width:19px; height:19px; }
   .folder span { font-size:13px; }
-  .folder b { margin-left:auto; font:12px Georgia,serif; padding:1px 6px; border-radius:4px; background:var(--tint); }
+  .folder b { margin-left:auto; font:500 12px var(--sans); font-variant-numeric:tabular-nums; padding:1px 6px; border-radius:4px; background:var(--tint); }
   .folder:hover { background:var(--tint); transform:translateX(2px); }
   .folder[aria-pressed=true] { color:var(--accent-text,var(--seal)); border-color:var(--active-line); background:var(--active); font-weight:600; }
   .folder[data-category=seed][aria-pressed=true] { color:var(--accent-text,var(--sea)); background:var(--sea-soft); border-color:color-mix(in srgb,var(--sea) 28%,var(--line)); }
-  .folder-note { color:var(--muted); font:13px/1.9 Georgia,"Songti SC",serif; border-top:1px solid var(--line); padding-top:20px; margin:24px 12px 0; }
+  .folder-note { color:var(--muted); font:12.5px/1.85 var(--sans); border-top:1px solid var(--line); padding-top:20px; margin:24px 12px 0; }
   .mail-content { padding:25px 28px 30px; min-width:0; }
   .book-tools { display:flex; justify-content:space-between; gap:14px; align-items:center; flex-wrap:wrap; padding-bottom:20px; border-bottom:1px solid var(--line); }
   .book-tools h3 { margin:0 0 3px; font-size:17px; font-weight:500; }
@@ -179,7 +193,7 @@ export const pageStyles = `
   .archive-date { position:relative; display:inline-flex; align-items:center; justify-content:space-between; gap:12px; min-width:146px; min-height:44px; max-width:100%; padding:9px 12px; color:var(--ink); border:1px solid var(--line); border-radius:7px; background:var(--card); font-size:12px; cursor:pointer; transition:border-color var(--motion) var(--ease),background var(--motion) var(--ease); }
   .archive-date:hover { border-color:var(--edge); background:var(--soft); }
   .archive-date:focus-within { outline:2px solid var(--focus); outline-offset:3px; }
-  .archive-date-icon { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; color:var(--muted); }
+  .archive-date-icon { width:16px; height:16px; flex:none; fill:currentColor; stroke:none; color:var(--muted); }
   .archive-date input[type=date] { position:absolute; z-index:1; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
   .archive-date input[type=date]::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer; }
   @media(prefers-reduced-motion:reduce) { .archive-date { transition:none; } }
@@ -192,10 +206,10 @@ export const pageStyles = `
   .mail-symbol { width:40px; height:46px; display:grid; place-items:center; background:var(--soft); color:var(--accent-text,var(--accent)); border:1px solid var(--line); border-radius:4px; flex:none; }
   .mail.seed .mail-symbol { background:var(--sea-soft); color:var(--accent-text,var(--sea)); border-style:dashed; border-color:color-mix(in srgb,var(--sea) 28%,var(--line)); }
   .mail-subject { min-width:0; flex:1; }
-  .mail-subject strong { display:block; font:16px/1.5 Georgia,"Songti SC",serif; overflow-wrap:anywhere; }
+  .mail-subject strong { display:block; font:500 15.5px/1.5 var(--sans); overflow-wrap:anywhere; }
   .mail-subject small { display:block; color:var(--muted); font-size:11px; margin-top:4px; }
   @media(max-width:560px) {
-    .mail > summary { display:grid; grid-template-columns:32px minmax(0,1fr) 12px; }
+    .mail > summary { display:grid; grid-template-columns:32px minmax(0,1fr) 16px; }
     .mail-symbol { grid-column:1; grid-row:1; }
     .mail-subject { grid-column:2; grid-row:1; }
     .mail-chevron { grid-column:3; grid-row:1; }
@@ -208,12 +222,13 @@ export const pageStyles = `
   .status-picked { color:#855719; background:#faf0d9; }
   .status-tsunami { color:#954239; background:#f7e6e2; }
   .status-sunk { color:#665c72; background:#eeeaf2; }
-  .mail-chevron { color:var(--muted); transition:transform .25s; font-size:18px; }
+  .mail-chevron { display:inline-grid; place-items:center; width:16px; height:16px; flex:none; color:var(--muted); transition:transform .25s; }
+  .mail-chevron-icon { display:block; width:14px; height:14px; fill:currentColor; stroke:none; }
   .mail[open] .mail-chevron { transform:rotate(90deg); }
   #bottle-mailbox .mail-body { padding:4px 24px 22px; border-top:1px dashed var(--line); }
   #bottle-mailbox .mail[open] .mail-body { animation:unfold .25s ease; }
   .mail .head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:11px; color:var(--muted); padding-top:16px; }
-  .mail .mail-topic { font:18px Georgia,"Songti SC",serif; margin:15px 0 4px; }
+  .mail .mail-topic { font:600 18px var(--display); margin:15px 0 4px; }
   .reply-quote { border-left:2px solid var(--edge); padding:8px 14px; background:var(--soft); margin:12px 0; border-radius:0 6px 6px 0; }
   .mail-body > .reply-quote { max-width:680px; margin-inline:auto; }
   .mail-body > .mail-topic { max-width:680px; margin-inline:auto; }
@@ -260,7 +275,8 @@ export const pageStyles = `
   .feedback-entry:hover { color:var(--ink); border-color:var(--edge); background:var(--soft); }
   .mailbox-links { display:flex; align-items:center; gap:12px; flex:none; }
   .mailbox-links a,.mailbox-links .feedback-entry { color:var(--muted); font:inherit; font-size:11px; white-space:nowrap; }
-  .mailbox-links a { text-decoration:none; text-underline-offset:4px; padding:6px 0; }
+  .mailbox-links a { display:inline-flex; align-items:center; gap:5px; text-decoration:none; text-underline-offset:4px; padding:6px 0; }
+  .mailbox-links a .icon { width:13px; height:13px; }
   .mailbox-links a:hover,.mailbox-links a:focus-visible { color:var(--ink); text-decoration:underline; }
   .mailbox-links .feedback-entry { border:0; border-radius:4px; padding:6px 0; background:transparent; }
   .mailbox-links .feedback-entry .icon { width:13px; height:13px; }
@@ -274,9 +290,11 @@ export const pageStyles = `
   .feedback-qr > p { text-align:center; }
   .feedback-dialog { width:calc(100% - 32px); max-width:440px; max-height:88vh; max-height:88dvh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:27px; color:var(--ink); background:var(--card); box-shadow:0 20px 90px color-mix(in srgb,var(--ink) 23%,transparent); }
   .feedback-dialog::backdrop { background:var(--backdrop); }
+  #repost-dialog:modal, #offshore-dialog:modal { overscroll-behavior:contain; }
+  #repost-dialog::backdrop, #offshore-dialog::backdrop { overflow:hidden; overscroll-behavior:contain; }
   .feedback-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
   .feedback-kicker { color:var(--muted); font-size:11px; }
-  .feedback-dialog h2 { margin:6px 0 12px; font:400 23px/1.4 Georgia,"Songti SC",serif; }
+  .feedback-dialog h2 { margin:6px 0 12px; font:600 21px/1.4 var(--display); }
   .feedback-close { display:grid; place-items:center; width:30px; height:30px; padding:0; border:1px solid var(--line); border-radius:50%; background:transparent; color:var(--muted); line-height:0; flex:none; }
   .feedback-close svg { display:block; width:16px; height:16px; flex:none; }
   .feedback-dialog p { margin:0 0 16px; font-size:13px; line-height:1.9; }
@@ -287,7 +305,7 @@ export const pageStyles = `
   .foot-shortcuts { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px 12px; margin:16px auto 0; }
   .foot-shortcut { display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:8px 14px; border:1px solid var(--line); border-radius:9px; background:var(--panel); color:var(--muted); font-size:12px; line-height:1.4; text-decoration:none; letter-spacing:.03em; transition:background-color var(--motion) var(--ease),color var(--motion) var(--ease),border-color var(--motion) var(--ease),transform 220ms var(--ease); }
   .foot-shortcut .icon { width:15px; height:15px; color:var(--accent-text,var(--accent)); opacity:.85; }
-  .foot-shortcut .shortcut-arrow { font-size:11px; opacity:.7; }
+  .foot-shortcut .shortcut-arrow { width:13px; height:13px; flex:none; fill:currentColor; stroke:none; opacity:.7; }
   .foot-shortcut:hover { color:var(--ink); border-color:var(--edge); background:var(--card); transform:translateY(-1px); }
   .foot-shortcut:hover .icon, .foot-shortcut:hover .shortcut-arrow { opacity:1; }
   .foot-tip-bar { display:flex; justify-content:center; margin:14px auto 0; }
@@ -318,7 +336,7 @@ export const pageStyles = `
     .tip-quote { margin:0 0 10px; padding:8px 12px; font-size:12px; line-height:1.65; }
     .tip-dialog .tip-note { margin:0 0 10px; font-size:12px; line-height:1.7; }
   }
-  .feedback-path strong { display:flex; justify-content:space-between; font-size:13px; font-weight:500; }
+  .feedback-path strong { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; font-weight:500; }
   .feedback-path small { display:block; margin-top:5px; color:var(--muted); font-size:11px; }
   .feedback-path p { margin:7px 0 0; font-size:12px; }
   .feedback-group b { font-weight:500; color:var(--accent-text,var(--accent)); }
@@ -343,7 +361,8 @@ export const pageStyles = `
   .hero .postmark { top:0; right:0; }
   .toolbar { display:flex; align-items:stretch; gap:20px; padding:27px; border:1px solid var(--line); border-radius:18px; background:var(--panel); box-shadow:var(--shadow); position:relative; }
   .toolbar::before { content:''; position:absolute; left:24px; right:24px; top:0; height:3px; background:repeating-linear-gradient(110deg,var(--seal) 0 12px,transparent 12px 20px,var(--sea) 20px 32px,transparent 32px 40px); opacity:.6; }
-  .launch-heading { display:flex; justify-content:space-between; align-items:center; width:100%; color:var(--accent-text,var(--accent)); font:16px/1.5 Georgia,"Songti SC",serif; }
+  .launch-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px 14px; width:100%; color:var(--muted); font:500 14px/1.5 var(--sans); }
+  .launch-caption { letter-spacing:.06em; }
   .launch-heading .icon { width:20px; height:20px; opacity:.65; }
   .actor-choice { width:100%; padding:0; gap:10px; }
   .actor-caption { flex-basis:100%; font-size:11px; }
@@ -446,8 +465,8 @@ export const pageStyles = `
   .customization-settings { border-top:1px solid var(--line); margin-top:16px; padding-top:12px; }
   .customization-settings > summary { display:flex; align-items:center; justify-content:space-between; gap:10px; color:var(--ink); font-size:12px; cursor:pointer; padding:7px 0; list-style:none; }
   .customization-settings > summary::-webkit-details-marker { display:none; }
-  .customization-settings > summary::after { content:'+'; color:var(--muted); font-size:17px; transition:transform 240ms var(--ease); }
-  .customization-settings[open] > summary::after { transform:rotate(45deg); }
+  .custom-fold-icon { width:14px; height:14px; flex:none; fill:currentColor; stroke:none; color:var(--muted); transition:transform 240ms var(--ease); }
+  .customization-settings[open] > summary .custom-fold-icon { transform:rotate(45deg); }
   #bottle-mailbox .customization-caption { margin-left:auto; font-size:10px; color:var(--muted); }
   .customization-content { padding-top:8px; }
   .customization-section { padding:16px 0; border-bottom:1px solid var(--line); }
@@ -473,17 +492,18 @@ export const pageStyles = `
   .asset-thumb { display:grid; place-items:center; flex:none; width:44px; height:44px; color:var(--muted); border:1px solid var(--line); border-radius:6px; background-color:var(--card); background-size:cover; background-position:center; }
   .asset-thumb .icon { width:21px; height:21px; }
   .asset-thumb[data-has-image=true] .icon { opacity:0; }
-  .font-thumb { font:24px/1 Georgia,"Songti SC",serif; }
+  .font-thumb { font:600 22px/1 var(--display); }
   .asset-copy { display:block; min-width:0; flex:1; }
   #bottle-mailbox .asset-copy strong { color:var(--ink); font-size:12px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #bottle-mailbox .asset-copy small { margin-top:5px; font-size:10px; line-height:1.5; }
-  .asset-plus { color:var(--muted); font-size:18px; }
+  .asset-plus { display:inline-grid; place-items:center; color:var(--muted); flex:none; }
+  .asset-plus-icon { display:block; width:16px; height:16px; fill:currentColor; stroke:none; }
   .asset-input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
   .background-options { overflow:hidden; padding-top:14px; }
   .background-options[hidden] { display:none; }
   #background-transparency { display:block; width:100%; height:20px; margin:0; cursor:pointer; accent-color:var(--accent-text,var(--accent)); }
   .range-captions { display:flex; justify-content:space-between; margin-top:3px; font-size:10px; color:var(--muted); }
-  .my-font-preview { padding:13px 10px; margin:10px 0 0; border-left:2px solid var(--line); color:var(--ink); background:var(--panel); font:16px/1.8 "Songti SC",serif; overflow-wrap:anywhere; }
+  .my-font-preview { padding:13px 10px; margin:10px 0 0; border-left:2px solid var(--line); color:var(--ink); background:var(--panel); font:16px/1.8 var(--serif); overflow-wrap:anywhere; }
   #bottle-mailbox .customization-note { margin:10px 0 0; font-size:10px; line-height:1.7; color:var(--muted); }
   .theme-menu-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 16px; }
   #bottle-mailbox .theme-menu-heading strong { font-size:13px; color:var(--ink); }
@@ -530,7 +550,7 @@ export const pageStyles = `
   .masthead::after { content:''; position:absolute; left:4px; right:4px; bottom:0; height:1px; background:linear-gradient(90deg,var(--line),color-mix(in srgb,var(--line) 20%,transparent)); }
   .brand { gap:13px; }
   .brand-mark { width:44px; height:44px; }
-  .brand h1 { font:600 20px/1.3 var(--serif); letter-spacing:.2em; }
+  .brand h1 { font:600 19px/1.3 var(--display); letter-spacing:.12em; }
   .brand small { margin-top:5px; font-size:9px; letter-spacing:.3em; color:var(--muted); }
   .masthead-end { gap:14px; }
   .masthead .sub { font-size:11px; letter-spacing:.18em; color:var(--muted); opacity:.85; }
@@ -539,7 +559,7 @@ export const pageStyles = `
   .hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:clamp(20px,4vw,54px); align-items:end; min-height:0; padding:0 4px 30px; position:relative; }
   .hero .eyebrow { display:flex; align-items:center; gap:12px; font-size:11px; letter-spacing:.28em; margin-bottom:20px; }
   .hero .eyebrow::after { content:''; flex:1; max-width:120px; height:1px; background:linear-gradient(90deg,currentColor,transparent); opacity:.45; }
-  .hero h2 { margin:0 0 16px; font:400 clamp(40px,5vw,66px)/1.22 var(--serif); letter-spacing:.1em; text-wrap:balance; }
+  .hero h2 { margin:0 0 16px; font:600 clamp(34px,4.4vw,54px)/1.24 var(--display); letter-spacing:.04em; text-wrap:balance; }
   .hero h2 br { display:block; }
   .hero p { margin:0; max-width:34em; font-size:13.5px; line-height:2; color:var(--muted); }
   .hero-art { position:relative; inset:auto; width:auto; height:auto; min-height:190px; display:grid; place-items:center; transform:none; opacity:1; }
@@ -553,8 +573,8 @@ export const pageStyles = `
   /* 一封信的三件事：谁写的、做了什么、几点了。 */
   .toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,.86fr); grid-template-areas:"actor heading" "actions actions" "note outcome"; gap:20px 30px; align-items:start; padding:30px clamp(20px,3vw,34px) 26px; border:var(--rule); border-radius:4px 4px 0 0; background:var(--card); box-shadow:none; position:relative; }
   .toolbar::before { left:0; right:0; top:0; height:3px; opacity:.85; border-radius:4px 4px 0 0; }
-  .launch-heading { grid-area:heading; justify-content:flex-end; align-self:center; font-size:15px; letter-spacing:.14em; color:var(--muted); }
-  .launch-heading .icon { order:-1; width:18px; height:18px; opacity:.55; }
+  .launch-heading { grid-area:heading; justify-content:flex-end; align-self:center; gap:10px 14px; font:500 13.5px/1.5 var(--sans); letter-spacing:.04em; color:var(--muted); }
+  .launch-heading .icon { width:16px; height:16px; opacity:.95; }
   .actor-choice { grid-area:actor; display:flex; flex-wrap:wrap; min-width:0; gap:9px 12px; padding:0; align-items:center; }
   .actor-caption { flex:0 0 auto; font-size:11px; letter-spacing:.16em; color:var(--muted); }
   #actor-hint { flex:0 0 100%; min-width:0; min-height:0; font-size:11px; line-height:1.7; }
@@ -584,18 +604,18 @@ export const pageStyles = `
 
   .desk { padding:34px 0 10px; border-top:var(--rule); display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px 20px; align-items:end; }
   .desk > .section-heading { grid-column:1 / -1; display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:0 0 8px; }
-  .section-heading h2 { display:flex; align-items:baseline; gap:14px; font:400 24px/1.3 var(--serif); letter-spacing:.12em; }
+  .section-heading h2 { display:flex; align-items:baseline; gap:12px; font:600 20px/1.35 var(--display); letter-spacing:.04em; }
   .section-heading h2::before { content:'—'; width:auto; height:auto; background:none; border-radius:0; margin:0; color:var(--accent-text,var(--accent)); font-size:13px; letter-spacing:0; }
   .tide { gap:6px; }
   .chip { border:0; background:none; padding:0 2px; font-size:11.5px; letter-spacing:.04em; }
   .chip + .chip::before { content:'·'; margin-right:8px; color:var(--line); }
-  .chip b { font:600 15px/1 var(--serif); color:var(--ink); margin:0 1px; }
+  .chip b { font:600 14.5px/1 var(--sans); font-variant-numeric:tabular-nums; color:var(--ink); margin:0 1px; }
   #stage { grid-column:1 / -1; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr)); gap:22px; align-items:start; }
   .card { padding:0 clamp(10px,2vw,22px) 22px; border:0; border-top:1px solid var(--line); border-radius:0; background:transparent; box-shadow:none; overflow:visible; }
   .card::before { display:none; }
   .card > .eyebrow { display:flex; align-items:center; gap:10px; padding:16px 0 0; font-size:10.5px; letter-spacing:.2em; color:var(--muted); }
   .card > .eyebrow .who { color:var(--accent-text,var(--accent)); letter-spacing:.06em; }
-  .card > .title { margin:6px 0 0; padding:0 0 12px; border:0; font:400 20px/1.5 var(--serif); }
+  .card > .title { margin:6px 0 0; padding:0 0 12px; border:0; font:600 19px/1.5 var(--display); }
   .card > .meta { margin-top:2px; padding-top:10px; border-top:var(--rule-dash); font-size:11.5px; color:var(--muted); }
   .card > .hint { margin-top:12px; border-radius:6px; font-size:12px; }
   .card > .actions { margin-top:18px; gap:12px; }
@@ -605,14 +625,14 @@ export const pageStyles = `
   .card .btn.ghost:hover:not(:disabled) { border-color:var(--ink); }
   .card > .letter-sheet { margin-top:10px; }
   .empty { padding:34px 8px; }
-  .empty .big { font:400 24px/1.5 var(--serif); letter-spacing:.08em; }
+  .empty .big { font:600 22px/1.5 var(--display); letter-spacing:.04em; }
   .empty .icon { color:var(--muted); opacity:.6; }
 
   /* 信册：一条书脊，左边分格，右边摊开的信。 */
   .book { border:var(--rule); border-radius:4px; background:var(--card); box-shadow:none; overflow:hidden; }
   .book > summary { padding:20px clamp(18px,3vw,30px); background:transparent; border-bottom:var(--rule); gap:14px; }
   .book > summary .icon { color:var(--accent-text,var(--accent)); }
-  .book-title { font:400 21px/1.4 var(--serif); letter-spacing:.16em; }
+  .book-title { font:600 19px/1.4 var(--display); letter-spacing:.08em; }
   .book-count { font-size:11px; letter-spacing:.06em; }
   .fold-label { font-size:10.5px; letter-spacing:.1em; }
   .book-layout { grid-template-columns:206px minmax(0,1fr); }
@@ -620,12 +640,12 @@ export const pageStyles = `
   .folder-label { font-size:9.5px; letter-spacing:.3em; margin:0 10px 14px; }
   .folder { border-radius:6px; padding:11px 10px; margin-bottom:3px; gap:10px; }
   .folder span { font-size:12.5px; letter-spacing:.04em; }
-  .folder b { font:12px/1.5 var(--serif); background:transparent; border:1px solid var(--line); min-width:22px; text-align:center; }
+  .folder b { font:500 12px/1.5 var(--sans); font-variant-numeric:tabular-nums; background:transparent; border:1px solid var(--line); min-width:22px; text-align:center; }
   .folder[aria-pressed=true] { background:var(--tint); border-color:transparent; box-shadow:inset 3px 0 0 var(--accent); }
-  .folder-note { font:12px/1.9 var(--serif); border-top:var(--rule-dash); margin:20px 10px 0; padding-top:16px; }
+  .folder-note { font:12px/1.85 var(--sans); border-top:var(--rule-dash); margin:20px 10px 0; padding-top:16px; }
   .mail-content { padding:24px clamp(16px,2.4vw,30px) 34px; }
   .book-tools { padding-bottom:14px; border-bottom:0; align-items:flex-end; }
-  .book-tools h3 { font:400 18px/1.5 var(--serif); letter-spacing:.1em; }
+  .book-tools h3 { font:600 17px/1.45 var(--display); letter-spacing:.02em; }
   .archive-tools { gap:14px; padding-bottom:16px; margin-bottom:6px; }
   .day-heading { margin:22px 0 10px; font-size:10.5px; letter-spacing:.14em; }
   .day-heading b { color:var(--muted); font-weight:500; letter-spacing:.08em; }
@@ -637,7 +657,7 @@ export const pageStyles = `
   .mail[open] > summary { border-bottom:var(--rule-dash); }
   .mail-symbol { width:30px; height:34px; background:transparent; border:1px solid var(--line); border-radius:3px; color:var(--muted); }
   .mail.seed .mail-symbol { background:transparent; }
-  .mail-subject strong { font:400 16.5px/1.55 var(--serif); letter-spacing:.03em; }
+  .mail-subject strong { font:500 15.5px/1.55 var(--sans); letter-spacing:.01em; }
   .mail-subject small { margin-top:3px; font-size:11px; letter-spacing:.04em; }
   .mail-status { border-radius:999px; padding:2px 9px; font-size:10.5px; letter-spacing:.04em; }
   #bottle-mailbox .mail-body { padding:6px 2px 18px; border-top:0; background:transparent; }
@@ -670,7 +690,7 @@ export const pageStyles = `
     .masthead { padding:14px 0; flex-wrap:wrap; row-gap:5px; }
     .masthead-end { display:contents; }
     .masthead-end .theme-picker { margin-left:auto; }
-    .mailbox-links { order:1; flex-basis:100%; justify-content:flex-end; }
+    .mailbox-links { order:1; flex-basis:100%; justify-content:flex-end; flex-wrap:wrap; row-gap:2px; }
     .brand-mark { width:38px; height:38px; }
     .brand h1 { font-size:17px; letter-spacing:.14em; }
     .hero { gap:0; padding:0 0 22px; }
@@ -705,6 +725,21 @@ export const pageStyles = `
   .date-tools { flex-wrap:wrap; min-width:0; max-width:100%; }
   .letter-search { min-width:0; width:180px; max-width:100%; border:1px solid var(--line); border-radius:8px; padding:6px 8px; background:var(--card); color:var(--ink); font:inherit; }
   .received-at,.mail-body .received-at,.card .received-at,.paper-slip .received-at { display:block; color:var(--muted); font-size:11px; font-weight:400; margin:4px 0 8px; }
+  .seed-translation-bar,.translation-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; margin:8px 0 10px; padding:6px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); font-size:12px; }
+  .seed-translation-pills,.translation-pills { display:inline-flex; gap:3px; padding:2px; border:1px solid var(--line); border-radius:999px; background:var(--card); }
+  .seed-translation-pills button,.translation-pills button { border:0; background:transparent; color:var(--muted); padding:3px 10px; border-radius:999px; font:inherit; font-size:11px; cursor:pointer; }
+  .seed-translation-pills button[aria-pressed=true],.translation-pills button[aria-pressed=true] { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  .seed-translation-note,.translation-note { color:var(--muted); font-size:11px; }
+  .translation-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .translation-btn { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:4px 10px; border-radius:999px; font:inherit; font-size:11.5px; cursor:pointer; }
+  .translation-btn:hover:not(:disabled) { border-color:var(--accent); color:var(--accent-text,var(--accent)); }
+  .translation-btn.primary { border-color:color-mix(in srgb,var(--accent) 45%,var(--line)); color:var(--accent-text,var(--accent)); font-weight:500; }
+  .translation-btn:disabled { opacity:.55; cursor:not-allowed; }
+  .translation-bilingual { margin:10px 0 12px; padding:12px 15px; border:1px dashed var(--line); border-radius:10px; background:var(--soft); color:var(--ink); }
+  .translation-bilingual-head { font-size:11px; color:var(--muted); margin-bottom:6px; letter-spacing:.04em; }
+  .translation-bilingual-title { font-weight:600; font-size:15px; margin:0 0 6px; }
+  .translation-bilingual-body { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; margin:0; font-size:15px; }
+  .latin-script { font-family:Georgia,"Iowan Old Style","Palatino Linotype","Book Antiqua",ui-serif,serif !important; letter-spacing:.01em; line-height:1.78; }
   @media(max-width:560px) { .letter-search { width:100%; } }
 
   ${slipGeometry}
@@ -712,5 +747,6 @@ export const pageStyles = `
   ${stationeryStyles}
   ${starStyles}
   ${readerStyles}
+  ${unnoriThemeStyles}
   @media(prefers-reduced-motion:reduce) { .letter-sheet,.letter-watermark,.reply-quote-label { transition:none; } }
 `;

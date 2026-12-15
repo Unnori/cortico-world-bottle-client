@@ -30,7 +30,8 @@ export function storedDoodle(dir:string,id:string,color?:string):{bytes:Buffer;m
   const a=getAsset(dir,'doodle',id);if(a){const svg=color?recolorSvg(a.bytes.toString(),color):sanitizeSvg(a.bytes.toString());return svg.ok?{bytes:Buffer.from(svg.svg),mime:'image/svg+xml'}:null;}return doodleAsset(id,undefined,color);
 }
 export function storedSound(dir:string,id:string):{bytes:Buffer;mime:string}|null{const a=getAsset(dir,'sound',id.replace(/^saved\//,''));return a?{bytes:a.bytes,mime:a.mime}:null;}
-export function storedSoundList(dir:string):Array<{id:string;label:string;kind:'incoming'|'reply'|'shared'}>{return withDatabase(dir,db=>(db.prepare("SELECT id,name,metadata FROM local_assets WHERE kind='sound'").all() as any[]).map(a=>({id:'saved/'+a.id,label:a.name,kind:['incoming','reply'].includes(JSON.parse(a.metadata).slot)?JSON.parse(a.metadata).slot:'shared'})));}
+interface SoundAssetRow { id: string; name: string; metadata: string }
+export function storedSoundList(dir:string):Array<{id:string;label:string;kind:'incoming'|'reply'|'shared'}>{return withDatabase(dir,db=>(db.prepare("SELECT id,name,metadata FROM local_assets WHERE kind='sound'").all() as unknown as SoundAssetRow[]).map(a=>{const slot=(JSON.parse(a.metadata) as {slot?:unknown}).slot;return {id:'saved/'+a.id,label:a.name,kind:slot==='incoming'||slot==='reply'?slot:'shared'};}));}
 export function nativeSavedSound(dir:string,config:SoundConfig,kind:SoundKind):CardSound|null{
   const prefix=kind==='incoming'?'Incoming':'Reply';if(config.soundEnabled===false)return null;
   const choice=config[`sound${prefix}Pack`],asset=typeof choice==='string'&&choice.startsWith('saved/')?getAsset(dir,'sound',choice.slice(6)):null;

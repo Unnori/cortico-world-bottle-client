@@ -61,6 +61,7 @@ describe('漂流瓶 World · 装载', () => {
       'bottle_read_letter',
       'bottle_reply',
       'bottle_rewrite_draft',
+      'bottle_save_translation',
       'bottle_send_draft',
       'bottle_star_memory',
       'bottle_view_draft',
@@ -202,7 +203,8 @@ describe('漂流瓶 World · 写信', () => {
     expect(world.pageDeps().snapshot().draft?.body).toBe('第一稿。');
 
     await world.pageDeps().rewrite();
-    expect(host.last('bottle.rewrite')?.text).toContain('请你重写');
+    expect(host.last('bottle.request')?.meta?.action).toBe('rewrite');
+    expect(host.last('bottle.request')?.text).toContain('请你重写');
 
     await callTool(world, 'bottle_write', { title: '海边小记', text: '第二稿。' });
     expect(world.pageDeps().snapshot().draft?.body).toBe('第二稿。');
@@ -218,7 +220,8 @@ describe('漂流瓶 World · 写信', () => {
     expect(h.db.letters).toHaveLength(1);
     expect(h.db.letters[0]!.body).toBe('给你写信。');
     expect(world.pageDeps().snapshot().draft).toBeNull();
-    expect(host.last('bottle.sent')?.text).toContain('新信寄出了');
+    expect(host.last('bottle.status')?.meta?.kind).toBe('sent');
+    expect(host.last('bottle.status')?.text).toContain('新信寄出了');
   });
 
   it('带手机号的草稿只提示，不拦着', async () => {
@@ -527,8 +530,9 @@ describe('漂流瓶 World · 收信', () => {
     expect(h.db.letters[0]!.state).toBe('archived');
     expect(h.db.letters[0]!.archivedReason).toBe('sunk');
     expect(h.db.letters[0]!.throws).toBe(8);
-    expect(host.last('bottle.dismissed')?.text).toContain('沉底');
-    expect(host.last('bottle.dismissed')?.text).not.toMatch(/五次|八次|\d+\s*次/);
+    expect(host.last('bottle.status')?.meta?.kind).toBe('dismissed');
+    expect(host.last('bottle.status')?.text).toContain('沉底');
+    expect(host.last('bottle.status')?.text).not.toMatch(/五次|八次|\d+\s*次/);
   });
 });
 
@@ -604,14 +608,15 @@ it.each([
   store.addSent({ letterId: 'relative-time-original', body: 'PRIVATE text', at: h.clock.t - elapsed });
   (world as any).absorbLetterStates({ heldByOthers: ['relative-time-original'] });
   await host.deliverDeferred(world);
-  expect(host.last('bottle.picked')?.text).toBe(`${expected}投出的瓶子被捡起了。拾起时刻未知，不含对方身份或正文。`);
+  const lastPicked = () => host.events.filter((e) => e.type === 'bottle.status' && e.meta?.kind === 'picked').at(-1);
+  expect(lastPicked()?.text).toBe(`${expected}投出的瓶子被捡起了。拾起时刻未知，不含对方身份或正文。`);
   const mailbox = vi.spyOn(BottleClient.prototype, 'mailbox').mockResolvedValue([
     { letterId: 'relative-time-original', from: 'PRIVATE name', body: 'PRIVATE reply', at: new Date(h.clock.t).toISOString() },
   ]);
   try {
     await (world as any).refreshMailbox();await host.deliverDeferred(world);
     expect(host.last('bottle.mail')?.text).toBe(`${expected}寄出的信收到回信了。已存信箱，到达时刻未知；未获正文阅读授权。`);
-    expect(JSON.stringify([host.last('bottle.picked'), host.last('bottle.mail')])).not.toMatch(/PRIVATE|relative-time-original/);
+    expect(JSON.stringify([lastPicked(), host.last('bottle.mail')])).not.toMatch(/PRIVATE|relative-time-original/);
   } finally { mailbox.mockRestore(); }
 });
 
@@ -708,7 +713,7 @@ describe('漂流瓶 World · 本地账本', () => {
 
     const snapshot = world.pageDeps().snapshot();
     expect(snapshot.sent).toEqual([]);
-    expect(snapshot.received).toEqual([]);
+    expect(snapshot.received).toMatchObject([{letterId:snapshot.held?.letterId,body:'随便写点什么。'}]);
     expect(snapshot.draft?.body).toBe('草稿还在。');
     expect(snapshot.held).not.toBeNull();
   });
@@ -723,8 +728,9 @@ describe('漂流瓶 World · 信件状态（v0.5）', () => {
     await callTool(world, 'bottle_catch');
     const dropped = await world.pageDeps().dismiss();
     expect(dropped.ok).toBe(true);
-    expect(dropped.message).toContain('明天还能回');
-    expect(dropped.message).not.toContain('裂缝');
+    expect(dropped.message).toContain('没有增加裂缝');
+    expect(dropped.message).not.toContain('明天还能回');
+    expect(h.db.letters[0]).toMatchObject({state:'floating',throws:0});
   });
 
   it('手上那封字没了：只能珍藏，正文留在本机', async () => {
@@ -774,7 +780,7 @@ describe('漂流瓶 World · 信件状态（v0.5）', () => {
       interval: 10,
     });
 
-    // 海啸把正文卷走：变成「迷失在海啸中」
+    // 旧海边只报告 empty：保留历史分类，但不虚构失文原因或开放重投。
     mine.body = '';
     h.clock.t += 11 * 60 * 1000;
     world.pageDeps().snapshot();
@@ -782,6 +788,10 @@ describe('漂流瓶 World · 信件状态（v0.5）', () => {
       timeout: 1000,
       interval: 10,
     });
+    const missing=world.pageDeps().snapshot().sent[0]!;
+    expect(missing.lossUnknown).toBe(true);
+    expect(missing.repost).toBeUndefined();
+    expect((await world.pageDeps().repost!(mine.id,'page','charged')).ok).toBe(false);
   });
 
   it('被人捡起只播报一次，轮询、重新漂回和 World 重启都不重播', async () => {
@@ -791,16 +801,17 @@ describe('漂流瓶 World · 信件状态（v0.5）', () => {
     const mine = h.db.letters[0]!;
     mine.state = 'caught';
     mine.catcherHash = 'someone-else';
-    const count = () => host.events.filter((event) => event.type === 'bottle.picked').length;
+    const count = () => host.events.filter((event) => event.type === 'bottle.status' && event.meta?.kind === 'picked').length;
+    const lastPicked = () => host.events.filter((event) => event.type === 'bottle.status' && event.meta?.kind === 'picked').at(-1);
     h.clock.t += 11 * 60 * 1000;
     world.pageDeps().snapshot();
     await vi.waitFor(async () => {await host.deliverDeferred(world);expect(count()).toBeGreaterThan(0)}, { timeout: 1000, interval: 10 });
     const first = count();
-    expect(host.last('bottle.picked')?.text).toBe('11分钟前投出的瓶子被捡起了。拾起时刻未知，不含对方身份或正文。');
-    expect(host.last('bottle.picked')?.text).toContain('分钟前投出的瓶子');
-    expect(host.last('bottle.picked')?.text).not.toContain('人类写的');
-    expect(JSON.stringify(host.last('bottle.picked'))).not.toContain(mine.id);
-    expect(host.last('bottle.picked')?.meta).not.toHaveProperty('letterId');
+    expect(lastPicked()?.text).toBe('11分钟前投出的瓶子被捡起了。拾起时刻未知，不含对方身份或正文。');
+    expect(lastPicked()?.text).toContain('分钟前投出的瓶子');
+    expect(lastPicked()?.text).not.toContain('人类写的');
+    expect(JSON.stringify(lastPicked())).not.toContain(mine.id);
+    expect(lastPicked()?.meta).not.toHaveProperty('letterId');
     h.clock.t += 11 * 60 * 1000;
     world.pageDeps().snapshot();
     h.clock.t += 11 * 60 * 1000;
@@ -962,7 +973,7 @@ describe('漂流瓶 World · 一起读信', () => {
 
 describe('扩展自带的信箱入口面板', () => {
   it('启动前不提供地址，启动后只返回真实端口，不允许面板传入任意地址', async () => {
-    expect(h.world.webUi().panels).toEqual([{ id: 'mailbox', title: '信箱' }]);
+    expect(h.world.webUi().panels).toEqual([{ id: 'mailbox', title: '信箱', getMethods: ['status'] }]);
     expect(await h.world.webUi().invoke!('mailbox', 'status', [])).toMatchObject({ version: WORLD_VERSION, feedbackUrl: FEEDBACK_FORM_URL, url: null, wake: null, links: [], lan: { running: false } });
     const world = await started();
     const ui = world.webUi();
@@ -1019,7 +1030,7 @@ it('正文可接受 120 字的任意文本形式；121 字仍拒绝，回信仍�
 
 
 describe('本机待处理信与海边占用保持一致', () => {
-  it('扔回请求失败时保留信和回信稿，不发出扔回通知；重试成功后才清空', async () => {
+  it('归还先保护预约，明确放弃后仍须海边确认，失败不发出扔回通知', async () => {
     const id = h.throwAs('peer', '这是待回信件。');
     const world = await started();
     await callTool(world, 'bottle_catch');
@@ -1030,7 +1041,13 @@ describe('本机待处理信与海边占用保持一致', () => {
     expect(result.ok).toBe(false);
     expect(world.pageDeps().snapshot()).toMatchObject({ held: { letterId: id }, replyDraft: { body: '回信稿需要保留。' } });
     expect(h.db.letterById(id)?.state).toBe('caught');
-    expect(host.last('bottle.dismissed')).toBeUndefined();
+    expect(host.events.find(e => e.type === 'bottle.status' && e.meta?.kind === 'dismissed')).toBeUndefined();
+    expect(dismiss).not.toHaveBeenCalled();
+    expect((await world.pageDeps().discard('reply')).ok).toBe(true);
+    expect((await world.pageDeps().dismiss()).ok).toBe(false);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(world.pageDeps().snapshot().held?.letterId).toBe(id);
+    expect(host.events.find(e => e.type === 'bottle.status' && e.meta?.kind === 'dismissed')).toBeUndefined();
     dismiss.mockRestore();
     expect((await world.pageDeps().dismiss()).ok).toBe(true);
     expect(world.pageDeps().snapshot().held).toBeNull();

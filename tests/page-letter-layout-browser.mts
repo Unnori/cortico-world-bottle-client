@@ -214,7 +214,7 @@ try {
   await inMailbox("Object.defineProperty(document,'hidden',{value:false,configurable:true}); document.dispatchEvent(new Event('visibilitychange')); true");
   await until("document.getElementById('hero-note').textContent.includes('小满') && !!document.querySelector('.mail')");
   if (!process.argv.includes('--no-screenshots')) {
-  const output = resolve('../../scratch/bottle-letter-layout');
+  const output = resolve('../../../04_Lab/_scratch/bottle-letter-layout');
   mkdirSync(output, { recursive: true });
   await evaluate("document.getElementById('mailbox').style.height='720px'; document.getElementById('mailbox').style.width='390px'; true");
   await inMailbox("document.getElementById('theme-ocean').click(); document.getElementById('mode-dark').click(); document.getElementById('feedback-entry').click(); true");

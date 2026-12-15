@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultLocalEnv, scanHints } from '../shared/hints.ts';
-import type { LocalEnv } from '../shared/hints.ts';
+import { defaultLocalEnv, scanHints } from '../world/hints.ts';
+import type { LocalEnv } from '../world/hints.ts';
 
 const env: LocalEnv = { hostname: 'DESKTOP-TEST-PC', username: 'alice', home: 'C:\\Users\\alice' };
 

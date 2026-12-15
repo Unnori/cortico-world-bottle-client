@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck, test, and build WebUI
+        run: pnpm run verify
+
+      - name: Pack and verify client archive
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-package"
+          npm run prepack
+          npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP/npm-package" > "$RUNNER_TEMP/pack.json"
+          archive="$(node -p "const data=JSON.parse(require('fs').readFileSync(process.env.RUNNER_TEMP + '/pack.json', 'utf8')); (Array.isArray(data)?data:Object.values(data))[0].filename")"
+          node scripts/check-release-package.mjs "$RUNNER_TEMP/npm-package/$archive"

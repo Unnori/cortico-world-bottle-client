@@ -1,10 +1,16 @@
 import { readingCount, type LocalStore, type SentLetter, type ReceivedLetter, type LocalReply } from './store.ts';
 import type { LetterStars } from './stars.ts';
-import type { LetterbookArchive } from '../shared/contract.ts';
 import { checkStationery } from '../shared/stationery.ts';
 import { NOTE_TTL_MS } from '../shared/contract.ts';
 import { checkNote, checkBody } from '../shared/text.ts';
 import type { NoteCache, LocalNote } from './note-cache.ts';
+
+/** Plaintext local backup; v2 includes notes and retained expressions, never secrets or model grants. */
+export interface LetterbookArchive {
+  schemaVersion: 1 | 2;
+  exportedAt: string;
+  entries: Array<{ kind: 'sent' | 'received' | 'reply' | 'star' | 'note'; value: Record<string, unknown> }>;
+}
 export const ARCHIVE_MAX_BYTES = 32 * 1024 * 1024;
 const kinds = ['sent','received','reply','star','note'];
 const time = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 8.64e15;
@@ -14,11 +20,11 @@ const id = (v: unknown): v is string => text(v,256) && v.length > 0;
 export function exportArchive(store: LocalStore, stars: LetterStars, notes?:NoteCache): LetterbookArchive {
   const entries: LetterbookArchive['entries'] = [];
   for (const kind of ['sent','received','reply'] as const) {
-    const rows = kind === 'sent' ? store.sent : kind === 'received' ? store.received : store.replies;
-    for (const row of rows) entries.push({ kind, value: { ...row } });
+    const rows = kind === 'sent' ? store.sent : kind === 'received' ? store.received : store.savedReplies;
+    for (const row of rows) if(!store.privateReplyScope(row.letterId))entries.push({ kind, value: { ...row } });
   }
-  for (const star of stars.all()) entries.push({ kind:'star', value:{letterId:star.letterId,starredAt:star.starredAt} });
-  for(const note of notes?.all()??[])entries.push({kind:'note',value:{...note}});
+  for (const star of stars.all()) if(!store.privateReplyScope(star.letterId))entries.push({ kind:'star', value:{letterId:star.letterId,starredAt:star.starredAt} });
+  for(const note of notes?.all()??[])if(!store.privateReplyScope(note.letterId))entries.push({kind:'note',value:{...note}});
   return { schemaVersion:2, exportedAt:new Date().toISOString(), entries };
 }
 /** Validate the ENTIRE file before touching any local data; only allow known fields. */
@@ -33,10 +39,11 @@ export function parseArchive(raw: unknown): LetterbookArchive {
     if (!entry || !kinds.includes(entry.kind) || !entry.value || typeof entry.value !== 'object' || Array.isArray(entry.value)) throw Error('信册中有损坏的条目。');
     const r = entry.value, value: Record<string,unknown> = {};
     if (!id(r.letterId)) throw Error('信件编号不完整。');
+    if (r.private===true) throw Error('普通信册不能导入私人信件。');
     value.letterId = r.letterId;
     if(entry.kind==='note'){
       const at=typeof r.at==='string'?Date.parse(r.at):NaN,expires=typeof r.expiresAt==='string'?Date.parse(r.expiresAt):NaN;
-      if(doc.schemaVersion!==2 || !id(r.id)||!text(r.from,256)||!checkNote(r.body).ok||!Number.isFinite(at)||!Number.isFinite(expires)||expires<=at||expires>at+NOTE_TTL_MS ||
+      if(doc.schemaVersion!==2 || !id(r.id)||!text(r.from,256)||!checkNote(r.body,'weighted').ok||!Number.isFinite(at)||!Number.isFinite(expires)||expires<=at||expires>at+NOTE_TTL_MS ||
         r.direction!==undefined&&r.direction!=='sent'||r.delivery!==undefined&&!['pending','sent','unconfirmed'].includes(String(r.delivery)) ||
         r.direction==='sent'&&(r.id!=='sent:'+r.letterId||r.delivery===undefined)||r.direction===undefined&&(r.delivery!==undefined||String(r.id).startsWith('sent:')))
         throw Error('小纸条记录不完整或格式不正确。');
@@ -60,13 +67,13 @@ export function parseArchive(raw: unknown): LetterbookArchive {
           value.unsentReplies=r.unsentReplies.map((raw:unknown)=>{
             if(!raw||typeof raw!=='object')throw Error('未寄出回信不完整。');
             const saved=raw as Record<string,unknown>;
-            if(typeof saved.draftId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(saved.draftId)||!checkBody(saved.body).ok||!time(saved.at)||seen.has(saved.draftId))throw Error('未寄出回信不完整或重复。');
+            if(typeof saved.draftId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(saved.draftId)||!checkBody(saved.body,'weighted').ok||!time(saved.at)||seen.has(saved.draftId))throw Error('未寄出回信不完整或重复。');
             seen.add(saved.draftId);const note:Record<string,unknown>={draftId:saved.draftId,body:saved.body,at:saved.at};
             if(saved.stationery!==undefined){const decor=checkStationery(saved.stationery);if(!decor.ok)throw Error('未寄出回信装饰格式不正确。');if(decor.value)note.stationery=decor.value;}
             return note;
           });
         }
-        if (!['caught','replied','dismissed','sank','expired','kept'].includes(String(r.outcome))) throw Error('来信状态不正确。');
+        if (!['caught','replied','dismissed','returned','sank','expired','kept'].includes(String(r.outcome))) throw Error('来信状态不正确。');
         value.outcome = r.outcome;
         for (const k of ['myReply','signature']) if (r[k] !== undefined) { if (!text(r[k])) throw Error('信件条目不完整。'); value[k] = r[k]; }
         if (r.seed === true) value.seed = true;
@@ -92,8 +99,9 @@ export function parseArchive(raw: unknown): LetterbookArchive {
 }
 export function importArchive(store: LocalStore, stars: LetterStars, raw: unknown, notes?:NoteCache): number {
   const doc = parseArchive(raw);
+  if(doc.entries.some(e=>store.privateReplyScope(String(e.value.letterId))))throw Error('普通信册与本机私人往来冲突，原有信件没有改动。');
   if(doc.entries.some(e=>e.kind==='note')&&!notes)throw Error('此入口不支持恢复纸条，请更新客户端后重试。');
-  const sent = [...store.sent], received = [...store.received], replies = [...store.replies];
+  const sent = [...store.sent], received = [...store.received], replies = store.savedReplies;
   const rows = {sent,received,reply:replies}; let added=0;
   const newStars: Array<{id:string;at:number}> = [];
   const papers:LocalNote[]=[];
@@ -110,7 +118,10 @@ export function importArchive(store: LocalStore, stars: LetterStars, raw: unknow
       }
       continue;
     }
-    (target as any[]).push(e.value); added++;
+    if (e.kind === 'sent') sent.push(e.value as unknown as SentLetter);
+    else if (e.kind === 'received') received.push(e.value as unknown as ReceivedLetter);
+    else if (e.kind === 'reply') replies.push(e.value as unknown as LocalReply);
+    added++;
   }
   store.commitImported(sent as SentLetter[],received as ReceivedLetter[],replies as LocalReply[]);
   for (const star of newStars) stars.set(star.id,true,star.at); // Only collection metadata. Never restore memory consent.

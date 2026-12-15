@@ -57,7 +57,7 @@ describe('star collection and explicit consent', () => {
     const events = await host.deliverDeferred(h.world);
     expect(events).toHaveLength(1);
     expect(events[0]?.origin).toBe('external');
-    expect(events[0]?.type).toBe('bottle.star-memory');
+    expect(events[0]?.type).toBe('bottle.star_memory');
     expect(JSON.parse(events[0]!.text.split('\n').slice(1).join('\n')).original.body).toBe(secretBody);
     expect(events[0]?.text).not.toContain('incoming');
     expect(await memory()).toContain('海灯');
@@ -250,10 +250,10 @@ describe('star collection and explicit consent', () => {
 
   it('a prior read is not falsely erased, but subsequent reads are blocked', async () => {
     await enable(); await host.deliverDeferred(h.world);
-    expect(host.events[0]?.type).toBe('bottle.star-memory');
+    expect(host.events[0]?.type).toBe('bottle.star_memory');
     await page().starMemory!('incoming', false);
     expect(await memory(1)).not.toContain(secretBody);
-    expect(host.events.some(item => item.type === 'bottle.star-memory')).toBe(true);
+    expect(host.events.some(item => item.type === 'bottle.star_memory')).toBe(true);
   });
 
   it('manual read-together is still a separate explicit permission when star memory is off', async () => {

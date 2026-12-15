@@ -37,7 +37,7 @@ describe('客户端退潮与公告', () => {
     expect(rig.page.snapshot().letterDraft?.body).toBe(body);
     expect(rig.page.snapshot().sent).toEqual([]);
     expect(rig.page.snapshot().quota!.bottles_left).toBe(before);
-    expect(rig.host.events.some((e) => e.type === 'bottle.sent')).toBe(false);
+    expect(rig.host.events.some((e) => e.type === 'bottle.status' && e.meta?.kind === 'sent')).toBe(false);
     disk.load();
     expect(disk.letterDraft?.body).toBe(body);
     expect(disk.sent).toEqual([]);

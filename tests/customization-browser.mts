@@ -37,7 +37,7 @@ let tab:string|undefined,remote:string|undefined;
 const evaluate=async(code:string,target=tab)=>(await rpc('/eval?target='+target,code)).value;
 const mailbox=(code:string)=>evaluate("document.getElementById('mailbox').contentWindow.eval("+JSON.stringify(code)+")");
 const wait=async(code:string,fn=mailbox)=>{for(let i=0;i<200;i++){try{if(await fn(code))return;}catch{}await new Promise(r=>setTimeout(r,150));}console.log(await fn("JSON.stringify({errors:window.__errors,stage:document.getElementById('stage')?.textContent,foot:document.getElementById('foot')?.textContent,paths:performance.getEntriesByType('resource').map(r=>r.name)})"));throw Error('Timed out: '+code);};
-const output=resolve('../../scratch/bottle-customization');mkdirSync(output,{recursive:true});
+const output=resolve('../../../04_Lab/_scratch/bottle-customization');mkdirSync(output,{recursive:true});
 try{
  tab=(await rpc('/new',base+'/fixture')).targetId;
  await wait("!!document.getElementById('letterbook')");

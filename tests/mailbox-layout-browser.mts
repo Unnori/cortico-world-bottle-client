@@ -19,7 +19,7 @@ try{await bundle.panels.mailbox.mount(ctx);window.panelReady=true}catch(e){panel
 const server=createServer((req,res)=>{const path=req.url==='/panel.js'?manifest.cortico.webUiClient:req.url==='/panel.css'?manifest.cortico.webUiStyle:null;res.setHeader('content-type',req.url==='/panel.js'?'text/javascript':req.url==='/panel.css'?'text/css':'text/html;charset=utf-8');res.end(path?readFileSync(path):fixture);});
 const rpc=async(path:string,body?:string)=>{const r=await fetch('http://localhost:3456'+path,{method:body===undefined?'GET':'POST',body});const j=await r.json() as any;if(j.error)throw Error(JSON.stringify(j.error));return j;};
 let tab:string|undefined;const evaluate=async(code:string)=>(await rpc('/eval?target='+tab,code)).value;
-const out=resolve('../../scratch/bottle-080-evidence');mkdirSync(out,{recursive:true});
+const out=resolve('../../../04_Lab/_scratch/bottle-080-evidence');mkdirSync(out,{recursive:true});
 try {
  await h.world.start(new FakeHost());
  tab=(await rpc('/new',(h.world as any).page.url)).targetId;

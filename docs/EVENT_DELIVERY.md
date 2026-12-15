@@ -4,13 +4,13 @@
 
 按工作区 docs/cortico-events-guide.md 及当前 Cortico WakeBus 契约实现。分类集中在 world/events.ts；实际推送与自描述共用同一声明，所有推送显式传 trigger，避免 internal 事件缺省 flush。
 
-**1.0.0 待发布更新：**定时写信/打捞及自动补试使用 `bottle.scheduled-invitation` / piggyback，不独立唤醒；手动点击的邀请继续使用 `bottle.wake` / flush。自动邀请只排队一份，投递前重验当前资格；有效手动请求可替换尚未投递的自动邀请，旧任务失效，不多占自动预算。待办提醒独立为 `bottle.reminder` / piggyback，排队、render 都不计提醒次数，只有 delivered 后才计算下次间隔。被捡起和回信通知在 render 时重算“原信寄出多久”，不把查询时间写成被捡起/收到回信的时刻。系统信提醒受 `systemMailNotice` 控制，关闭同时阻止自动阅读；正文转述受 `headlessQuoteBody` 控制，默认只聊感想。
+**1.1.0 更新：**定时写信/打捞及自动补试使用 `bottle.scheduled_invitation` / piggyback，不独立唤醒；手动点击的邀请继续使用 `bottle.wake` / flush。自动邀请只排队一份，投递前重验当前资格；有效手动请求可替换尚未投递的自动邀请，旧任务失效，不多占自动预算。待办提醒独立为 `bottle.reminder` / piggyback，排队、render 都不计提醒次数，只有 delivered 后才计算下次间隔。寄出、归还/沉底/收好、首次被捡起与海啸统一收口为 `bottle.status` / piggyback（通过 `meta.kind` 区分），重写请求并入 `bottle.request` / flush（`meta.action: 'rewrite'`），全量事件名统一为下划线命名（共 15 类）。被捡起和回信通知在 render 时重算“原信寄出多久”，不把查询时间写成被捡起/收到回信的时刻。系统信提醒受 `systemMailNotice` 控制，关闭同时阻止自动阅读；正文转述受 `headlessQuoteBody` 控制，默认只聊感想。
 
 | 规则 | 事件 | 行为 |
 | --- | --- | --- |
-| flush | request、wake、reading、peruse、rewrite、note-request、note-reading、headless-reading | 立即投递整批。主动邀请与已选择的动作照常发生；不打断正在执行的模型或工具。 |
-| debounce | mail、note-arrived | 使用宿主的 quietGap / maxBatchAge 等设置合并到达通知，不自行修改全局配置。 |
-| piggyback | scheduled-invitation、reminder、sent、dismissed、picked、post、tsunami、star-memory | 等待其他对话、主动邀请等触发下一批，不单独获得投递许可，也不启动或延后合批计时器。 |
+| flush | request、wake、reading、peruse、translate_request、note_request、note_reading、headless_reading | 立即投递整批。主动邀请与已选择的动作照常发生；不打断正在执行的模型或工具。 |
+| debounce | mail、note_arrived | 使用宿主的 quietGap / maxBatchAge 等设置合并到达通知，不自行修改全局配置。 |
+| piggyback | scheduled_invitation、reminder、status、post、star_memory | 等待其他对话、主动邀请等触发下一批，不单独获得投递许可，也不启动或延后合批计时器。 |
 
 这里的短名称均带 bottle. 前缀。通知排队不等于正文已读：小纸条及无头自动阅读的系统信/回信只在 delivered 后标读；星笺记忆正文仍延迟 render，投递前检查当前授权，取消授权或停止后失效。无头关闭时回信到达仍只含元信息，不把全文加入状态通知。
 

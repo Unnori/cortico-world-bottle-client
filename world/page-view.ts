@@ -1,42 +1,85 @@
-import { extrasHtml, archiveHtml, extrasScript, extrasStyles } from './page-extras.ts';
-import {deviceDataScript} from './page-device-data.ts';
+import { renderExtrasHtml, renderArchiveHtml, extrasScript, extrasStyles } from './page-extras.ts';
+import { deviceDataScript } from './page-device-data.ts';
 import { announcementDismissScript, announcementLinksScript } from './page-announcement.ts';
 import { WAKE_POLICIES } from './wake-policy.ts';
 import { DEFAULT_MY_FONT } from './default-font.ts';
-import { customPalettes,cardAppearance } from './appearance.ts';
-import { customizationHtml, customizationScript } from './page-customization.ts';
+import { customPalettes, cardAppearance } from './appearance.ts';
+import { renderCustomizationHtml, customizationScript } from './page-customization.ts';
 import { FEEDBACK_FORM_URL, FEEDBACK_WALL_URL, POSTSCRIPT_URL, WORLD_VERSION } from './feedback.ts';
-import { pageSoundScript, soundSettingsHtml } from './page-sound.ts';
+import { pageSoundScript, renderSoundSettingsHtml } from './page-sound.ts';
 import { stationeryScript } from './page-stationery.ts';
-import { readerHtml, readerScript } from './page-reader.ts';
-import { starHtml, starScript } from './page-stars.ts';
+import { renderReaderHtml, readerScript } from './page-reader.ts';
+import { renderStarHtml, starScript } from './page-stars.ts';
 import { pageStyles } from './page-style.ts';
+import {personalStyles,personalScript} from './page-personal.ts';
+import { doodleSummary } from './stationery.ts';
+import { getIconPaths, renderIconSymbol, renderInlineSvg } from './icons.ts';
+import {
+  buildMailboxI18nBundle,
+  formatMessage,
+  ZH_LOCALE,
+  type MailboxI18nBundle,
+} from './locales/index.ts';
 import type { MailboxTheme } from './theme.ts';
 
+function esc(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 /** 单文件页面。数据全部从 `/draft` 拿，这里只写骨架与交互。 */
-export function pageHtml(mailboxTheme: MailboxTheme = { available: false }): string {
+export function pageHtml(
+  mailboxTheme: MailboxTheme = { available: false },
+  i18nBundle: MailboxI18nBundle = buildMailboxI18nBundle('zh'),
+): string {
+  const t = (key: string, vars?: Readonly<Record<string, string | number>>): string =>
+    formatMessage(i18nBundle.messages[key] ?? ZH_LOCALE[key] ?? key, vars);
+  const zhUi = i18nBundle.lang === 'zh' || i18nBundle.lang === 'zh-Hant';
   const customJson = JSON.stringify(customPalettes(mailboxTheme.preference?.customColor ?? '#4b62a0'));
   const themeJson = JSON.stringify(mailboxTheme).replace(/</g, '\\u003c');
-  const host=mailboxTheme.hostTheme??null;
-  const hostJson=JSON.stringify(host).replace(/</g,'\\u003c');
-  const hostPaletteJson=JSON.stringify(host?cardAppearance({theme:'host',mode:'system'},host).palettes[host.appearance]:{});
+  const i18nJson = JSON.stringify(i18nBundle).replace(/</g, '\\u003c');
+  const host = mailboxTheme.hostTheme ?? null;
+  const hostJson = JSON.stringify(host).replace(/</g, '\\u003c');
+  const hostPaletteJson = JSON.stringify(host ? cardAppearance({ theme: 'host', mode: 'system' }, host).palettes[host.appearance] : {});
+  const doodleCatalogJson = JSON.stringify(doodleSummary()).replace(/</g, '\\u003c');
+
+  const langOptionsHtml = [
+    `<option value="auto"${i18nBundle.preference === 'auto' ? ' selected' : ''} data-i18n="mailbox.lang.auto">${esc(t('mailbox.lang.auto'))}</option>`,
+    ...i18nBundle.availableLanguages.map(
+      (item) => `<option value="${esc(item.code)}"${i18nBundle.preference === item.code ? ' selected' : ''}>${esc(item.name)}</option>`,
+    ),
+  ].join('');
+
+  const externalArrowSvg = renderInlineSvg('nori-external', 'external-icon', 'width="13" height="13"');
+  const communityChannelsHtml = `
+  <a class="feedback-path feedback-form" href="${FEEDBACK_FORM_URL}" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.formTitle">${esc(t('mailbox.feedback.formTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.formDesc">${esc(t('mailbox.feedback.formDesc'))}</small></a>
+  <details class="feedback-qr"><summary data-i18n="mailbox.feedback.qrSummary">${esc(t('mailbox.feedback.qrSummary'))}</summary><img src="/feedback-qr.png" width="240" height="240" alt="${esc(t('mailbox.feedback.qrAlt'))}"><p class="feedback-whisper" data-i18n="mailbox.feedback.qrWhisper">${esc(t('mailbox.feedback.qrWhisper'))}</p></details>
+  <a class="feedback-path feedback-wall" id="feedback-wall-link" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.wallTitle">${esc(t('mailbox.feedback.wallTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.wallDesc">${esc(t('mailbox.feedback.wallDesc'))}</small></a>
+  <div class="feedback-path feedback-group"><strong data-i18n="mailbox.feedback.groupTitle">${esc(t('mailbox.feedback.groupTitle'))}</strong><p>${zhUi ? '各大「Coo 的家长群」1～5 群我都在，直接 <b>@会动的毛球</b> 就能找到我。不确定是不是问题，也没关系。' : esc(t('mailbox.feedback.groupBody'))}</p></div>
+  <a class="feedback-path feedback-tip" id="feedback-postscript-link" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.tipTitle">${esc(t('mailbox.feedback.tipTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.tipDesc">${esc(t('mailbox.feedback.tipDesc'))}</small></a>`;
+
+  const feedbackCommunitySection = zhUi
+    ? communityChannelsHtml
+    : `<details class="feedback-community"><summary data-i18n="mailbox.feedback.communitySummary">${esc(t('mailbox.feedback.communitySummary'))}</summary>${communityChannelsHtml}</details>`;
+
   return `<!doctype html>
-<html lang="zh-CN" data-theme="ocean">
+<html lang="${esc(i18nBundle.tag)}" data-theme="ocean">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>漂流瓶 · 信箱</title>
+<title>${esc(t('mailbox.title'))}</title>
 <meta name="theme-color" content="#f0f4fb" id="browser-theme-color">
+<script type="application/json" id="mailbox-i18n">${i18nJson}</script>
 <script type="application/json" id="mailbox-appearance">${themeJson}</script>
 <script type="application/json" id="host-theme">${hostJson}</script>
 <script type="application/json" id="host-palette">${hostPaletteJson}</script>
 <script type="application/json" id="custom-palettes">${customJson}</script>
+<script type="application/json" id="stationery-catalog">${doodleCatalogJson}</script>
 <script data-theme-init>
 (function(){
   var root=document.documentElement,theme='ocean',mode='system';
-  try{var saved=localStorage.getItem('bottle-theme');if(['ocean','paper','epistle','host','custom'].indexOf(saved)>=0)theme=saved;
+  try{var saved=localStorage.getItem('bottle-theme');if(['unnori','ocean','paper','epistle','host','custom'].indexOf(saved)>=0)theme=saved;
     saved=localStorage.getItem('bottle-appearance');if(['system','light','dark'].indexOf(saved)>=0)mode=saved;}catch(e){}
-  try{var pref=JSON.parse(document.getElementById('mailbox-appearance').textContent).preference;if(pref&&['ocean','paper','epistle','host','custom'].indexOf(pref.theme)>=0&&['system','light','dark'].indexOf(pref.mode)>=0){theme=pref.theme;mode=pref.mode;}}catch(e){}
+  try{var pref=JSON.parse(document.getElementById('mailbox-appearance').textContent).preference;if(pref&&['unnori','ocean','paper','epistle','host','custom'].indexOf(pref.theme)>=0&&['system','light','dark'].indexOf(pref.mode)>=0){theme=pref.theme;mode=pref.mode;}}catch(e){}
   root.dataset.theme=theme;root.dataset.mode=mode;
   var dark=mode==='dark'||(mode==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   root.dataset.appearance=dark?'dark':'light';
@@ -47,126 +90,189 @@ export function pageHtml(mailboxTheme: MailboxTheme = { available: false }): str
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
 <style>${pageStyles}
-${extrasStyles}</style>
+  ${extrasStyles}
+  ${personalStyles}</style>
 </head>
 <body id="bottle-mailbox">
 <div id="mailbox-scenery" aria-hidden="true"><div id="background-layer-0" class="background-layer"></div><div id="background-layer-1" class="background-layer"></div></div>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
-  <symbol id="i-waves" viewBox="0 0 36 18"><path d="M2 6c4-5 7 5 11 0s7 5 11 0 7 5 10 0M7 12c4-5 7 5 11 0s7 5 11 0"/></symbol>
-  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7M3 19l6-6m12 6-6-6"/></symbol>
-  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14zM4 20l3-7M13 21h8"/></symbol>
-  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 2h4v5l3 4v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9l3-4zM9 3h6M7 14h10M10 17h4"/></symbol>
-  <symbol id="i-post" viewBox="0 0 24 24"><path d="M3 10h18M5 10v10h14V10M3 7l9-5 9 5M9 20v-6h6v6M2 22h20"/></symbol>
-  <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z"/><path d="M7 9h9M7 13h6"/></symbol>
-  <symbol id="i-reply" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6M3 11h11c5 0 7 3 7 8"/></symbol>
-  <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8zM6 12h15"/></symbol>
-  <symbol id="i-wall" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
-  <symbol id="i-tip" viewBox="0 0 24 24"><path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h2a2.5 2.5 0 0 1 0 5h-2M8 6c0-1 1-1.5 1-2.5M12 6c0-1 1-1.5 1-2.5"/></symbol>
-  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7M20 19v2"/></symbol>
+  ${renderIconSymbol('i-waves', 'nori-waves', 'std')}
+  ${renderIconSymbol('i-mail', 'nori-letter', 'std')}
+  ${renderIconSymbol('i-pen', 'nori-quill', 'std')}
+  ${renderIconSymbol('i-pen-mini', 'nori-quill', 'mini')}
+  ${renderIconSymbol('i-bottle', 'nori-memory-jar', 'std')}
+  ${renderIconSymbol('i-post', 'nori-lighthouse', 'std')}
+  ${renderIconSymbol('i-feedback', 'nori-heart-chat', 'mini')}
+  ${renderIconSymbol('i-reply', 'nori-reply', 'std')}
+  ${renderIconSymbol('i-send', 'nori-paper-plane', 'std')}
+  ${renderIconSymbol('i-home', 'nori-waves', 'mini')}
+  ${renderIconSymbol('i-guide', 'nori-open-book', 'mini')}
+  ${renderIconSymbol('i-wall', 'nori-ribbon-diary', 'mini')}
+  ${renderIconSymbol('i-tip', 'nori-coffee', 'mini')}
+  ${renderIconSymbol('i-qr', 'nori-qr', 'mini')}
+  ${renderIconSymbol('i-chevron', 'nori-caret-right', 'mini')}
+  ${renderIconSymbol('i-archive', 'nori-archive', 'mini')}
 </defs></svg>
-${readerHtml}
+${renderReaderHtml(t)}
 <div class="shell">
   <div class="masthead">
-    <div class="brand"><span class="brand-mark"><img src="/icon.png" alt="" width="48" height="48"></span><div><h1>漂流瓶</h1><small>LETTERS FROM THE SEA</small></div></div>
-    <div class="masthead-end"><div class="sub">一片海 · 一封信 · 一次相遇</div>
-      <nav class="mailbox-links" aria-label="海边小册与反馈"><a href="https://bottle.sqnori.com/guide/" target="_blank" rel="noopener noreferrer">使用小册</a><a href="https://bottle.sqnori.com/notes/" target="_blank" rel="noopener noreferrer">海边碎碎念</a><button class="feedback-entry" id="feedback-entry" type="button" aria-haspopup="dialog" aria-controls="feedback-dialog"><svg class="icon" aria-hidden="true"><use href="#i-feedback"/></svg><span>反馈</span></button></nav>
+    <div class="brand"><span class="brand-mark"><img src="/icon.png" alt="" width="48" height="48"></span><div><h1 data-i18n="mailbox.brand">${esc(t('mailbox.brand'))}</h1><small data-i18n="mailbox.brandSub">${esc(t('mailbox.brandSub'))}</small></div></div>
+    <div class="masthead-end"><div class="sub" data-i18n="mailbox.tagline">${esc(t('mailbox.tagline'))}</div>
+      <nav class="mailbox-links" aria-label="${esc(t('mailbox.navAria'))}" data-i18n-aria="mailbox.navAria"><a href="https://bottle.sqnori.com/" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span data-i18n="mailbox.home">${esc(t('mailbox.home'))}</span></a><a href="https://bottle.sqnori.com/guide/" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-guide"/></svg><span data-i18n="mailbox.guide">${esc(t('mailbox.guide'))}</span></a><a href="https://bottle.sqnori.com/notes/" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-wall"/></svg><span data-i18n="mailbox.notes">${esc(t('mailbox.notes'))}</span></a><button class="feedback-entry" id="feedback-entry" type="button" aria-haspopup="dialog" aria-controls="feedback-dialog"><svg class="icon" aria-hidden="true"><use href="#i-feedback"/></svg><span>${esc(t('mailbox.feedback'))}</span></button></nav>
       <div class="theme-picker" id="theme-picker">
-        <button class="theme-toggle" id="theme-toggle" type="button" aria-expanded="false" aria-controls="theme-menu" aria-label="切换信箱配色"><span class="theme-dot" aria-hidden="true"></span><span class="theme-toggle-label">信箱外观<span id="theme-name">潮蓝</span></span><svg class="theme-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <div class="theme-menu" id="theme-menu" role="group" aria-label="信箱配色" hidden><div class="theme-menu-heading"><strong>给信箱换一种心情</strong><span>信纸与灯光</span></div><div class="theme-options">
-          <button id="theme-ocean" type="button" aria-pressed="true"><span class="theme-swatch swatch-ocean" aria-hidden="true"></span><span><strong>潮蓝</strong><small>海边的蓝</small></span><span class="theme-check" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 8 3 3 7-7"/></svg></span></button>
-          <button id="theme-paper" type="button" aria-pressed="false"><span class="theme-swatch swatch-paper" aria-hidden="true"></span><span><strong>暖纸</strong><small>蜂蜜纸 · 棕墨</small></span><span class="theme-check" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 8 3 3 7-7"/></svg></span></button>
-          <button id="theme-epistle" type="button" aria-pressed="false"><span class="theme-swatch swatch-epistle" aria-hidden="true"></span><span><strong>书信</strong><small>墨色与信笺</small></span><span class="theme-check" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 8 3 3 7-7"/></svg></span></button>
-          <button id="theme-host" type="button" aria-pressed="false"><span class="theme-swatch swatch-ocean" aria-hidden="true"></span><span><strong>宿主配色</strong><small>使用最近一次面板快照</small></span><span class="theme-check" aria-hidden="true">✓</span></button>
-          </div><div class="appearance-settings"><p>明暗模式</p><div class="appearance-options" role="group" aria-label="明暗模式"><button id="mode-system" type="button" aria-pressed="true">跟随系统</button><button id="mode-light" type="button" aria-pressed="false">浅色</button><button id="mode-dark" type="button" aria-pressed="false">深色</button></div><small id="theme-sync-note" role="status">明暗可以自由选择，配色会为你记住。</small><small id="theme-card-note" role="status">桌面信笺也会换上相同配色。</small></div>
-          <p id="my-font-current" class="theme-font-current" role="status">写信笔迹 · ${DEFAULT_MY_FONT.name}（默认）</p>
-          ${customizationHtml}
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-expanded="false" aria-controls="theme-menu" aria-label="${esc(t('mailbox.theme.toggleAria'))}" data-i18n-aria="mailbox.theme.toggleAria"><span class="theme-dot" aria-hidden="true"></span><span class="theme-toggle-label"><span data-i18n="mailbox.theme.label">${esc(t('mailbox.theme.label'))}</span><span id="theme-name">${esc(t('mailbox.theme.ocean'))}</span></span>${renderInlineSvg('nori-unfold', 'theme-chevron', 'width="16" height="16"')}</button>
+        <div class="theme-menu" id="theme-menu" role="group" aria-label="${esc(t('mailbox.theme.menuAria'))}" data-i18n-aria="mailbox.theme.menuAria" hidden><div class="theme-menu-heading"><strong data-i18n="mailbox.theme.heading">${esc(t('mailbox.theme.heading'))}</strong><span data-i18n="mailbox.theme.sub">${esc(t('mailbox.theme.sub'))}</span></div><div class="theme-options">
+          <button id="theme-unnori" type="button" aria-pressed="false"><span class="theme-swatch swatch-unnori" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.unnori">${esc(t('mailbox.theme.unnori'))}</strong><small data-i18n="mailbox.theme.unnoriSub">${esc(t('mailbox.theme.unnoriSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
+          <button id="theme-ocean" type="button" aria-pressed="true"><span class="theme-swatch swatch-ocean" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.ocean">${esc(t('mailbox.theme.ocean'))}</strong><small data-i18n="mailbox.theme.oceanSub">${esc(t('mailbox.theme.oceanSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
+          <button id="theme-paper" type="button" aria-pressed="false"><span class="theme-swatch swatch-paper" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.paper">${esc(t('mailbox.theme.paper'))}</strong><small data-i18n="mailbox.theme.paperSub">${esc(t('mailbox.theme.paperSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
+          <button id="theme-epistle" type="button" aria-pressed="false"><span class="theme-swatch swatch-epistle" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.epistle">${esc(t('mailbox.theme.epistle'))}</strong><small data-i18n="mailbox.theme.epistleSub">${esc(t('mailbox.theme.epistleSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
+          <button id="theme-host" type="button" aria-pressed="false"><span class="theme-swatch swatch-ocean" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.host">${esc(t('mailbox.theme.host'))}</strong><small data-i18n="mailbox.theme.hostSub">${esc(t('mailbox.theme.hostSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
+          </div><div class="appearance-settings"><p data-i18n="mailbox.theme.modeLabel">${esc(t('mailbox.theme.modeLabel'))}</p><div class="appearance-options" role="group" aria-label="${esc(t('mailbox.theme.modeLabel'))}" data-i18n-aria="mailbox.theme.modeLabel"><button id="mode-system" type="button" aria-pressed="true" data-i18n="mailbox.theme.modeSystem">${esc(t('mailbox.theme.modeSystem'))}</button><button id="mode-light" type="button" aria-pressed="false" data-i18n="mailbox.theme.modeLight">${esc(t('mailbox.theme.modeLight'))}</button><button id="mode-dark" type="button" aria-pressed="false" data-i18n="mailbox.theme.modeDark">${esc(t('mailbox.theme.modeDark'))}</button></div><small id="theme-sync-note" role="status">${esc(t('mailbox.theme.syncNoteDefault'))}</small><small id="theme-card-note" role="status">${esc(t('mailbox.theme.cardNoteDefault'))}</small></div>
+          <div class="language-settings"><p data-i18n="mailbox.lang.label">${esc(t('mailbox.lang.label'))}</p><select id="language-select" aria-label="${esc(t('mailbox.lang.label'))}" data-i18n-aria="mailbox.lang.label">${langOptionsHtml}</select><small id="language-note" role="status"></small></div>
+          <p id="my-font-current" class="theme-font-current" role="status">${esc(t('mailbox.theme.fontCurrent', { name: t('mailbox.theme.fontDefault', { name: DEFAULT_MY_FONT.name }) }))}</p>
+          ${renderCustomizationHtml(t)}
         </div>
       </div>
     </div>
   </div>
   <div class="opening">
   <section class="hero">
-    <div class="hero-copy"><div class="eyebrow">栖潮海 · 海边信箱</div><h2>把远方，<br>收进信箱。</h2><p id="hero-note">留一封信给海，也等一封信靠岸。</p></div>
-    <div class="hero-art" aria-hidden="true"><div class="envelope-art"><span class="wax"><svg class="icon"><use href="#i-bottle"/></svg></span></div><div class="postmark">海边邮局<b>SEA</b>LETTERS</div><svg class="hero-wave" viewBox="0 0 130 30" fill="none" stroke="currentColor"><path d="M0 5q16-8 32 0t32 0 32 0 32 0M0 15q16-8 32 0t32 0 32 0 32 0M0 25q16-8 32 0t32 0 32 0 32 0"/></svg></div>
+    <div class="hero-copy"><div class="eyebrow" data-i18n="mailbox.hero.eyebrow">${esc(t('mailbox.hero.eyebrow'))}</div><h2><span data-i18n="mailbox.hero.titleLine1">${esc(t('mailbox.hero.titleLine1'))}</span><br><span data-i18n="mailbox.hero.titleLine2">${esc(t('mailbox.hero.titleLine2'))}</span></h2><p id="hero-note">${esc(t('mailbox.hero.noteDefault'))}</p></div>
+    <div class="hero-art" aria-hidden="true"><div class="envelope-art"><span class="wax"><svg class="icon"><use href="#i-bottle"/></svg></span></div><div class="postmark"><span data-i18n="mailbox.hero.postmark">${esc(t('mailbox.hero.postmark'))}</span><b>SEA</b>LETTERS</div><svg class="hero-wave" viewBox="0 0 130 30" fill="none" stroke="currentColor"><path d="M0 5q16-8 32 0t32 0 32 0 32 0M0 15q16-8 32 0t32 0 32 0 32 0M0 25q16-8 32 0t32 0 32 0 32 0"/></svg></div>
   </section>
   <div class="toolbar">
-    <div class="launch-heading"><svg class="icon" aria-hidden="true"><use href="#i-mail"/></svg><span>留给海的一点心事</span></div>
-    <div class="actor-choice" role="group" aria-labelledby="actor-caption"><span class="actor-caption" id="actor-caption">这次怎么开始？</span><div class="actor-switch"><button id="actor-bot" type="button" aria-pressed="true">交给 Coo 决定</button><button id="actor-human" type="button" aria-pressed="false">我来发起</button></div><small id="actor-hint">递一份邀请，写不写、捞不捞，由 Coo 决定。</small></div>
+    <div class="launch-heading"><span class="launch-caption" data-i18n="mailbox.toolbar.heading">${esc(t('mailbox.toolbar.heading'))}</span><button id="personal-open" class="personal-entry" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-pen-mini"/></svg><span data-i18n="personal.titleBar">${esc(t('personal.titleBar'))}</span><svg class="entry-arrow" aria-hidden="true"><use href="#i-chevron"/></svg></button></div>
+    <div class="actor-choice" role="group" aria-labelledby="actor-caption"><span class="actor-caption" id="actor-caption" data-i18n="mailbox.toolbar.caption">${esc(t('mailbox.toolbar.caption'))}</span><div class="actor-switch"><button id="actor-bot" type="button" aria-pressed="true">${esc(t('mailbox.toolbar.actorBot', { bot: 'Coo' }))}</button><button id="actor-human" type="button" aria-pressed="false" data-i18n="mailbox.toolbar.actorHuman">${esc(t('mailbox.toolbar.actorHuman'))}</button></div><small id="actor-hint">${esc(t('mailbox.toolbar.hintBot', { bot: 'Coo' }))}</small></div>
     <div class="actions">
-      <button class="action-main" id="write-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><strong id="write-label">邀请 Coo 写一封信</strong><small>写好了就放在信箱，寄不寄由你。</small></button>
-      <button class="action-main catch" id="catch-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bottle"/></svg><strong id="catch-label">邀请 Coo 去打捞</strong><small>捞起海上来客的一封信</small></button>
+      <button class="action-main" id="write-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><strong id="write-label">${esc(t('mailbox.toolbar.writeBot', { bot: 'Coo' }))}</strong><small data-i18n="mailbox.toolbar.writeSub">${esc(t('mailbox.toolbar.writeSub'))}</small></button>
+      <button class="action-main catch" id="catch-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-bottle"/></svg><strong id="catch-label">${esc(t('mailbox.toolbar.catchBot', { bot: 'Coo' }))}</strong><small data-i18n="mailbox.toolbar.catchSub">${esc(t('mailbox.toolbar.catchSub'))}</small></button>
     </div>
-    <div class="invitation-outcome" role="status" aria-live="polite"><span class="invitation-outcome-label">邀请回音</span><p id="wake-outcome">还没有新的邀请。</p></div>
-    <p id="action-note" role="status">写信和打捞邀请各有一分钟间隔。</p>
+    <div class="invitation-outcome" role="status" aria-live="polite"><span class="invitation-outcome-label" data-i18n="mailbox.toolbar.echoLabel">${esc(t('mailbox.toolbar.echoLabel'))}</span><p id="wake-outcome">${esc(t('mailbox.toolbar.echoEmpty'))}</p></div>
+    <p id="action-note" role="status">${esc(t('mailbox.toolbar.noteBot'))}</p>
   </div>
   </div>
-  <details class="invitation-settings"><summary>海边的邀请 · 间隔与次数</summary>
-    <p id="wake-note">定时写信与打捞邀请随下次对话或其他消息带入，不会单独唤醒；手动点击的邀请立即生效，桌宠可自由选择。写信、打捞间隔设为 2—24 小时，实际在 1—2 倍内随机（最长 24 小时），每天默认各 3 次，可设 1—24 次。待办提醒只随其他事件一起带入，不会单独唤醒，默认每 30—60 分钟一次，每天最多 12 次，可设 3—20 次；待办包括未处理来信和待寄草稿；实际送达后才开始下次间隔。自动补试计入上限，手动邀请不占上限。</p>
-    <div id="wake-controls"><div class="invitation-row"><span id="wake-write-status">写信邀请</span><label>最短间隔 <input id="wake-write-hours" type="number" min="2" max="24" step="1" value="2"> 小时</label><label>每日上限 <input id="wake-write-limit" type="number" min="1" max="24" step="1" value="3"> 次</label><button class="btn" type="button" id="wake-write-save">调整</button><button class="btn" type="button" id="wake-write-toggle">暂停</button></div><div class="invitation-row"><span id="wake-catch-status">打捞邀请</span><label>最短间隔 <input id="wake-catch-hours" type="number" min="2" max="24" step="1" value="2"> 小时</label><label>每日上限 <input id="wake-catch-limit" type="number" min="1" max="24" step="1" value="3"> 次</label><button class="btn" type="button" id="wake-catch-save">调整</button><button class="btn" type="button" id="wake-catch-toggle">暂停</button></div><div class="invitation-row"><span id="wake-remind-status">待办提醒</span><label>最短间隔 <input id="wake-remind-hours" type="number" min="0.5" max="1" step="0.01" value="0.5"> 小时</label><label>每日上限 <input id="wake-remind-limit" type="number" min="3" max="20" step="1" value="12"> 次</label><button class="btn" type="button" id="wake-remind-save">调整</button><button class="btn" type="button" id="wake-remind-toggle">暂停</button></div></div>
+  <details class="invitation-settings"><summary><span class="summary-with-icon">${renderInlineSvg('nori-star-clock', 'summary-icon', 'width="15" height="15"')}<span data-i18n="mailbox.wake.summary">${esc(t('mailbox.wake.summary'))}</span></span></summary>
+    <p id="wake-note" data-i18n="mailbox.wake.note">${esc(t('mailbox.wake.note'))}</p>
+    <div id="wake-controls"><div class="invitation-row"><span id="wake-write-status">${esc(t('mailbox.wake.write'))}</span><label><span data-i18n="mailbox.wake.minInterval">${esc(t('mailbox.wake.minInterval'))}</span> <input id="wake-write-hours" type="number" min="2" max="24" step="1" value="2"> <span data-i18n="mailbox.wake.hoursUnit">${esc(t('mailbox.wake.hoursUnit'))}</span></label><label><span data-i18n="mailbox.wake.dailyLimit">${esc(t('mailbox.wake.dailyLimit'))}</span> <input id="wake-write-limit" type="number" min="1" max="24" step="1" value="3"> <span data-i18n="mailbox.wake.timesUnit">${esc(t('mailbox.wake.timesUnit'))}</span></label><button class="btn" type="button" id="wake-write-save" data-i18n="mailbox.wake.apply">${esc(t('mailbox.wake.apply'))}</button><button class="btn" type="button" id="wake-write-toggle">${esc(t('mailbox.wake.pause'))}</button></div><div class="invitation-row"><span id="wake-catch-status">${esc(t('mailbox.wake.catch'))}</span><label><span data-i18n="mailbox.wake.minInterval">${esc(t('mailbox.wake.minInterval'))}</span> <input id="wake-catch-hours" type="number" min="2" max="24" step="1" value="2"> <span data-i18n="mailbox.wake.hoursUnit">${esc(t('mailbox.wake.hoursUnit'))}</span></label><label><span data-i18n="mailbox.wake.dailyLimit">${esc(t('mailbox.wake.dailyLimit'))}</span> <input id="wake-catch-limit" type="number" min="1" max="24" step="1" value="3"> <span data-i18n="mailbox.wake.timesUnit">${esc(t('mailbox.wake.timesUnit'))}</span></label><button class="btn" type="button" id="wake-catch-save" data-i18n="mailbox.wake.apply">${esc(t('mailbox.wake.apply'))}</button><button class="btn" type="button" id="wake-catch-toggle">${esc(t('mailbox.wake.pause'))}</button></div><div class="invitation-row"><span id="wake-remind-status">${esc(t('mailbox.wake.remind'))}</span><label><span data-i18n="mailbox.wake.minInterval">${esc(t('mailbox.wake.minInterval'))}</span> <input id="wake-remind-hours" type="number" min="0.5" max="1" step="0.01" value="0.5"> <span data-i18n="mailbox.wake.hoursUnit">${esc(t('mailbox.wake.hoursUnit'))}</span></label><label><span data-i18n="mailbox.wake.dailyLimit">${esc(t('mailbox.wake.dailyLimit'))}</span> <input id="wake-remind-limit" type="number" min="3" max="20" step="1" value="12"> <span data-i18n="mailbox.wake.timesUnit">${esc(t('mailbox.wake.timesUnit'))}</span></label><button class="btn" type="button" id="wake-remind-save" data-i18n="mailbox.wake.apply">${esc(t('mailbox.wake.apply'))}</button><button class="btn" type="button" id="wake-remind-toggle">${esc(t('mailbox.wake.pause'))}</button></div></div>
   </details>
-  ${soundSettingsHtml}
+  ${renderSoundSettingsHtml(t)}
   <div id="announcements" aria-live="polite"></div>
-  <section class="desk"><div class="section-heading"><h2>信笺桌 · 待你决定</h2><div class="tide" id="tide"></div></div><main id="stage"></main></section>
-  ${extrasHtml}
+  <section class="desk"><div class="section-heading"><h2 data-i18n="mailbox.desk.heading">${esc(t('mailbox.desk.heading'))}</h2><div class="tide" id="tide"></div></div><main id="stage"></main></section>
+  ${renderExtrasHtml(t)}
   <details class="book" id="letterbook" open>
-    <summary><svg class="icon" aria-hidden="true"><use href="#i-mail"/></svg><span class="book-title">我的信箱</span><span class="book-count" id="book-count">收到 0 封</span><span class="fold-label" aria-hidden="true"></span></summary>
+    <summary><svg class="icon" aria-hidden="true"><use href="#i-mail"/></svg><span class="book-title" data-i18n="mailbox.book.title">${esc(t('mailbox.book.title'))}</span><span class="book-count" id="book-count">${esc(t('mailbox.book.countInit'))}</span><span class="fold-label" id="book-fold-label" aria-hidden="true" data-expand="${esc(t('mailbox.book.foldExpand'))}" data-collapse="${esc(t('mailbox.book.foldCollapse'))}"></span></summary>
     <div class="book-layout">
-      <nav class="mail-folders" aria-label="信件分类">
-        <p class="folder-label">信件收纳 / LETTERS</p>
-        <button class="folder" data-category="received" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-bottle"/></svg><span>来客来信</span><b id="received-count">0</b></button>
-        <button class="folder" data-category="seed" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-post"/></svg><span>海边邮局</span><b id="seed-count">0</b></button>
-        <button class="folder" data-category="reply" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-reply"/></svg><span>收到的回信</span><b id="reply-count">0</b></button>
-        <button class="folder" data-category="sent" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>寄出的信</span><b id="sent-count">0</b></button>
-        ${starHtml}
-        <p class="folder-note">有些相遇很短，<br>但一封信可以留很久。</p>
+      <nav class="mail-folders" aria-label="${esc(t('mailbox.book.foldersAria'))}" data-i18n-aria="mailbox.book.foldersAria">
+        <p class="folder-label" data-i18n="mailbox.book.folderLabel">${esc(t('mailbox.book.folderLabel'))}</p>
+        <button class="folder" data-category="received" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-bottle"/></svg><span data-i18n="mailbox.book.received.title">${esc(t('mailbox.book.received.title'))}</span><b id="received-count">0</b></button>
+        <button class="folder" data-category="seed" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-post"/></svg><span data-i18n="mailbox.book.seed.title">${esc(t('mailbox.book.seed.title'))}</span><b id="seed-count">0</b></button>
+        <button class="folder" data-category="reply" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-reply"/></svg><span data-i18n="mailbox.book.reply.title">${esc(t('mailbox.book.reply.title'))}</span><b id="reply-count">0</b></button>
+        <button class="folder" data-category="sent" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span data-i18n="mailbox.book.sent.title">${esc(t('mailbox.book.sent.title'))}</span><b id="sent-count">0</b></button>
+        ${renderStarHtml(t)}
+        <p class="folder-note"><span data-i18n="mailbox.book.folderNote1">${esc(t('mailbox.book.folderNote1'))}</span><br><span data-i18n="mailbox.book.folderNote2">${esc(t('mailbox.book.folderNote2'))}</span></p>
       </nav>
       <div class="mail-content">
-        <div class="book-tools"><div><h3 id="folder-title">来客来信</h3><p id="folder-description">海上来客留下的信，随潮水来到你身边。</p></div><div class="date-tools"><label class="letter-search-label" for="letter-search">在信里找一找</label><input id="letter-search" class="letter-search" type="search" maxlength="200" placeholder="一行话、一个名字……" aria-label="在本机信册中寻找标题、正文或署名"><label for="letter-date">归档日期</label><span class="archive-date"><span id="letter-date-label" aria-hidden="true">选择日期</span><svg class="archive-date-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18"/></svg><input type="date" id="letter-date" aria-label="选择归档日期"></span><button class="link" type="button" id="clear-date">全部日期</button></div></div>
-        <section id="mail-list" aria-label="按日期归档的信件"></section>
+        <div class="book-tools"><div><h3 id="folder-title">${esc(t('mailbox.book.received.title'))}</h3><p id="folder-description">${esc(t('mailbox.book.received.desc'))}</p></div><div class="date-tools"><label class="letter-search-label" for="letter-search" data-i18n="mailbox.book.searchLabel">${esc(t('mailbox.book.searchLabel'))}</label><input id="letter-search" class="letter-search" type="search" maxlength="200" placeholder="${esc(t('mailbox.book.searchPlaceholder'))}" data-i18n-placeholder="mailbox.book.searchPlaceholder" aria-label="${esc(t('mailbox.book.searchAria'))}" data-i18n-aria="mailbox.book.searchAria"><label for="letter-date" data-i18n="mailbox.book.dateLabel">${esc(t('mailbox.book.dateLabel'))}</label><span class="archive-date"><span id="letter-date-label" aria-hidden="true">${esc(t('mailbox.book.dateChoose'))}</span>${renderInlineSvg('nori-calendar', 'archive-date-icon', '', 'mini')}<input type="date" id="letter-date" aria-label="${esc(t('mailbox.book.dateAria'))}" data-i18n-aria="mailbox.book.dateAria"></span><button class="link" type="button" id="clear-date" data-i18n="mailbox.book.dateAll">${esc(t('mailbox.book.dateAll'))}</button></div></div>
+        <section id="mail-list" aria-label="${esc(t('mailbox.book.listAria'))}" data-i18n-aria="mailbox.book.listAria"></section>
       </div>
     </div>
   </details>
   <footer class="mailbox-footer">
     <div class="foot" id="foot"></div>
-    <nav class="foot-shortcuts" aria-label="反馈收集列表与投喂">
-      <a class="foot-shortcut" id="shortcut-feedback-wall" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-wall"/></svg><span>反馈收集列表</span><span class="shortcut-arrow" aria-hidden="true">↗</span></a>
-      <a class="foot-shortcut" id="shortcut-postscript" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-tip"/></svg><span>投喂 · 微信赞赏码</span><span class="shortcut-arrow" aria-hidden="true">↗</span></a>
+    <nav class="foot-shortcuts" aria-label="${esc(t('mailbox.footer.shortcutsAria'))}" data-i18n-aria="mailbox.footer.shortcutsAria">
+      <a class="foot-shortcut" id="shortcut-feedback-wall" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-wall"/></svg><span data-i18n="mailbox.footer.feedbackWall">${esc(t('mailbox.footer.feedbackWall'))}</span>${renderInlineSvg('nori-external', 'shortcut-arrow', 'width="13" height="13"')}</a>
+      <a class="foot-shortcut" id="shortcut-postscript" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true"><use href="#i-tip"/></svg><span data-i18n="mailbox.footer.tipLink">${esc(t('mailbox.footer.tipLink'))}</span>${renderInlineSvg('nori-external', 'shortcut-arrow', 'width="13" height="13"')}</a>
     </nav>
-    ${archiveHtml}
+    ${renderArchiveHtml(t)}
     <div class="foot-tip-bar">
-      <button class="foot-shortcut foot-tip-trigger" id="tip-qr-open" type="button" aria-haspopup="dialog" aria-controls="tip-dialog"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><span>直接打开微信赞赏码</span></button>
+      <button class="foot-shortcut foot-tip-trigger" id="tip-qr-open" type="button" aria-haspopup="dialog" aria-controls="tip-dialog"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><span data-i18n="mailbox.footer.tipOpen">${esc(t('mailbox.footer.tipOpen'))}</span></button>
     </div>
   </footer>
 
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="feedback-dialog" id="personal-dialog" aria-labelledby="personal-label">
+  <div class="personal-top">
+    <h1 id="personal-label" data-i18n="personal.titleBar">${esc(t('personal.titleBar'))}</h1>
+    <button type="button" class="btn ghost" id="personal-close" data-i18n="personal.close" autofocus>${esc(t('personal.close'))}</button>
+  </div>
+  <div id="personal-pane"></div>
+  <div id="personal-info" role="status"></div>
+</dialog>
+<dialog class="feedback-dialog" id="repost-dialog" aria-labelledby="repost-title" aria-describedby="repost-copy repost-detail">
+  <h2 id="repost-title" data-i18n="mailbox.repost.title">${esc(t('mailbox.repost.title'))}</h2>
+  <p id="repost-copy"></p>
+  <p id="repost-detail" class="feedback-whisper"></p>
+  <div class="actions">
+    <button class="btn ghost" type="button" id="repost-cancel" autofocus data-i18n="mailbox.repost.cancel">${esc(t('mailbox.repost.cancel'))}</button>
+    <button class="btn seal" type="button" id="repost-confirm"></button>
+  </div>
+</dialog>
+<dialog class="feedback-dialog" id="offshore-dialog" aria-labelledby="offshore-title" aria-describedby="offshore-copy">
+  <h2 id="offshore-title" data-i18n="mailbox.offshore.title">${esc(t('mailbox.offshore.title'))}</h2>
+  <p id="offshore-copy" data-i18n="mailbox.offshore.description">${esc(t('mailbox.offshore.description'))}</p>
+  <label id="offshore-star-label"><input type="checkbox" id="offshore-star"> <span data-i18n="mailbox.offshore.star">${esc(t('mailbox.offshore.star'))}</span></label>
+  <div class="actions">
+    <button class="btn ghost" type="button" id="offshore-cancel" autofocus data-i18n="mailbox.offshore.cancel">${esc(t('mailbox.offshore.cancel'))}</button>
+    <button class="btn" type="button" id="offshore-confirm" data-i18n="mailbox.offshore.action">${esc(t('mailbox.offshore.action'))}</button>
+  </div>
+</dialog>
 <dialog class="feedback-dialog" id="feedback-dialog" aria-labelledby="feedback-title" aria-describedby="feedback-intro">
-  <div class="feedback-heading"><div><span class="feedback-kicker">留一张小便笺</span><h2 id="feedback-title">想说什么，都欢迎。</h2></div><button id="feedback-close" class="feedback-close" type="button" aria-label="关闭反馈便笺" autofocus><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m4 4 8 8m0-8-8 8"/></svg></button></div>
-  <p id="feedback-intro">这片海哪里不顺手、遇到了什么 bug，或突然冒出一个新点子，都可以来跟我说。不用整理成正式报告，随口一句也很好。</p>
-  <a class="feedback-path" href="https://github.com/Unnori/cortico-world-bottle-client/issues/new" target="_blank" rel="noopener noreferrer"><strong>在 GitHub 留张便笺 <span aria-hidden="true">↗</span></strong><small>会打开新页面，写下你想告诉我的就好。</small></a>
-  <div class="feedback-version" aria-label="当前 World 版本号"><span>当前 World 版本号</span><strong>${WORLD_VERSION ? 'V' + WORLD_VERSION : '版本暂不可用'}</strong><small>反馈时带上它，会更方便我找到问题。谢谢你。</small></div>
-  <a class="feedback-path feedback-form" href="${FEEDBACK_FORM_URL}" target="_blank" rel="noopener noreferrer"><strong>漂流瓶 · 和云纪说说话 <span aria-hidden="true">↗</span></strong><small>打开反馈收集表。小问题、新想法，随口写一点就好。</small></a>
-  <details class="feedback-qr"><summary>也可以扫码留下便笺</summary><img src="/feedback-qr.png" width="240" height="240" alt="漂流瓶反馈收集表二维码"><p class="feedback-whisper">扫描二维码，打开同一份反馈收集表。</p></details>
-  <a class="feedback-path feedback-wall" id="feedback-wall-link" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><strong>查看反馈收集列表 <span aria-hidden="true">↗</span></strong><small>跳转到「海边碎碎念」里的反馈收集列表，看看大家提过的建议与进展。</small></a>
-  <div class="feedback-path feedback-group"><strong>也可以，直接在群里喊我</strong><p>各大「Coo 的家长群」1～5 群我都在，直接 <b>@会动的毛球</b> 就能找到我。不确定是不是问题，也没关系。</p></div>
-  <a class="feedback-path feedback-tip" id="feedback-postscript-link" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><strong>投喂 · 附记与微信赞赏码 <span aria-hidden="true">↗</span></strong><small>如果这片海陪过你，欢迎去「海边碎碎念」附记看看微信赞赏码，随心就好。</small></a>
-  <p class="feedback-whisper"><s>甚至只是来找我闲聊，也可以。</s></p>
-  <p class="feedback-signoff">谢谢你愿意来聊一聊。<span>—— 毛球</span></p>
+  <div class="feedback-heading"><div><span class="feedback-kicker" data-i18n="mailbox.feedback.kicker">${esc(t('mailbox.feedback.kicker'))}</span><h2 id="feedback-title" data-i18n="mailbox.feedback.title">${esc(t('mailbox.feedback.title'))}</h2></div><button id="feedback-close" class="feedback-close" type="button" aria-label="${esc(t('mailbox.feedback.closeAria'))}" data-i18n-aria="mailbox.feedback.closeAria" autofocus>${renderInlineSvg('nori-ink-cross', '', '', 'mini')}</button></div>
+  <p id="feedback-intro" data-i18n="mailbox.feedback.intro">${esc(t('mailbox.feedback.intro'))}</p>
+  <a class="feedback-path" href="https://github.com/Unnori/cortico-world-bottle-client/issues/new" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.githubTitle">${esc(t('mailbox.feedback.githubTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.githubDesc">${esc(t('mailbox.feedback.githubDesc'))}</small></a>
+  <div class="feedback-version" aria-label="${esc(t('mailbox.feedback.versionAria'))}" data-i18n-aria="mailbox.feedback.versionAria"><span data-i18n="mailbox.feedback.versionLabel">${esc(t('mailbox.feedback.versionLabel'))}</span><strong>${WORLD_VERSION ? 'V' + WORLD_VERSION : esc(t('mailbox.feedback.versionUnavailable'))}</strong><small data-i18n="mailbox.feedback.versionHelp">${esc(t('mailbox.feedback.versionHelp'))}</small></div>
+  ${feedbackCommunitySection}
+  <p class="feedback-whisper" id="feedback-whisper"><s>${esc(t('mailbox.feedback.whisper'))}</s></p>
+  <p class="feedback-signoff"><span data-i18n="mailbox.feedback.signoff">${esc(t('mailbox.feedback.signoff'))}</span><span data-i18n="mailbox.feedback.author">${esc(t('mailbox.feedback.author'))}</span></p>
 </dialog>
 <dialog class="feedback-dialog tip-dialog" id="tip-dialog" aria-labelledby="tip-title" aria-describedby="tip-note">
-  <div class="feedback-heading"><div><span class="feedback-kicker">附记 · 微信赞赏码</span><h2 id="tip-title">微信赞赏 · 随心就好</h2></div><button id="tip-close" class="feedback-close" type="button" aria-label="关闭微信赞赏码" autofocus><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m4 4 8 8m0-8-8 8"/></svg></button></div>
+  <div class="feedback-heading"><div><span class="feedback-kicker" data-i18n="mailbox.tip.kicker">${esc(t('mailbox.tip.kicker'))}</span><h2 id="tip-title" data-i18n="mailbox.tip.title">${esc(t('mailbox.tip.title'))}</h2></div><button id="tip-close" class="feedback-close" type="button" aria-label="${esc(t('mailbox.tip.closeAria'))}" data-i18n-aria="mailbox.tip.closeAria" autofocus>${renderInlineSvg('nori-ink-cross', '', '', 'mini')}</button></div>
   <div class="tip-visuals">
-    <figure class="tip-qr-frame"><img class="tip-qr-img" src="/tip-qr.jpg" width="260" height="260" alt="米诺Minus 的微信赞赏码" loading="lazy"></figure>
-    <figure class="tip-sticker-wrap"><img class="tip-sticker-img" src="/tip-sticker.png" width="132" height="132" alt="捧着爱心的小猫表情包（画师：米画师 @十一飒）" loading="lazy"><figcaption>谢谢你的喜欢<small>绘：米画师 @十一飒</small></figcaption></figure>
+    <figure class="tip-qr-frame"><img class="tip-qr-img" src="/tip-qr.jpg" width="260" height="260" alt="${esc(t('mailbox.tip.qrAlt'))}" loading="lazy"></figure>
+    <figure class="tip-sticker-wrap"><img class="tip-sticker-img" src="/tip-sticker.png" width="132" height="132" alt="${esc(t('mailbox.tip.stickerAlt'))}" loading="lazy"><figcaption><span data-i18n="mailbox.tip.thanks">${esc(t('mailbox.tip.thanks'))}</span><small data-i18n="mailbox.tip.artist">${esc(t('mailbox.tip.artist'))}</small></figcaption></figure>
   </div>
-  <blockquote class="tip-quote">“有钱的捧个钱场，没钱的捧个人场～啥都不捧也可以～祝身体倍儿棒”</blockquote>
-  <p class="tip-note" id="tip-note">打开微信扫一扫即可直接赞赏；赞赏时<strong>可以选择匿名，也可以留言</strong>写一句想说的话。不强制，随心就好，哪怕只是来海边坐坐也很开心。</p>
-  <div class="tip-foot"><span>米诺Minus 的赞赏码 · 本机离线也能打开</span><a href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer">海边碎碎念 · 附记 ↗</a></div>
+  <blockquote class="tip-quote" data-i18n="mailbox.tip.quote">${esc(t('mailbox.tip.quote'))}</blockquote>
+  <p class="tip-note" id="tip-note">${zhUi ? '打开微信扫一扫即可直接赞赏；赞赏时<strong>可以选择匿名，也可以留言</strong>写一句想说的话。不强制，随心就好，哪怕只是来海边坐坐也很开心。' : esc(t('mailbox.tip.note'))}</p>
+  <div class="tip-foot"><span data-i18n="mailbox.tip.foot">${esc(t('mailbox.tip.foot'))}</span><a href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer" data-i18n="mailbox.tip.link">${esc(t('mailbox.tip.link'))}</a></div>
 </dialog>
-<dialog class="feedback-dialog" id="star-consent-dialog" aria-labelledby="star-consent-title"><h2 id="star-consent-title">让这封信留下回声</h2><p id="star-consent-copy"></p><p class="feedback-whisper">确认后会交出完整往来，允许以后重读。可在星笺匣撤回；已进入聊天的内容无法追回。</p><div class="actions"><button id="star-consent-yes" class="btn" type="button">加入记忆</button><button id="star-consent-no" class="btn ghost" type="button">只收藏</button></div></dialog>
+<dialog class="feedback-dialog" id="star-consent-dialog" aria-labelledby="star-consent-title"><h2 id="star-consent-title" data-i18n="stars.consentDefaultTitle">${esc(t('stars.consentDefaultTitle'))}</h2><p id="star-consent-copy"></p><p class="feedback-whisper" data-i18n="stars.consentWhisper">${esc(t('stars.consentWhisper'))}</p><div class="actions"><button id="star-consent-yes" class="btn" type="button" data-i18n="stars.consentYes">${esc(t('stars.consentYes'))}</button><button id="star-consent-no" class="btn ghost" type="button" data-i18n="stars.consentNo">${esc(t('stars.consentNo'))}</button></div></dialog>
 <script>
 var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
 (function () {
+  var i18nData = { lang: 'zh', tag: 'zh-CN', preference: 'auto', availableLanguages: [], messages: {} };
+  try {
+    var i18nNode = document.getElementById('mailbox-i18n');
+    if (i18nNode && i18nNode.textContent) i18nData = JSON.parse(i18nNode.textContent);
+  } catch (e) {}
+  function tr(key, fallback, vars) {
+    var raw = (i18nData && i18nData.messages && Object.prototype.hasOwnProperty.call(i18nData.messages, key))
+      ? i18nData.messages[key] : fallback;
+    if (!vars) return raw;
+    return String(raw).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) {
+      return Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined && vars[k] !== null ? String(vars[k]) : m;
+    });
+  }
+  function isZhUi() {
+    var lang = (i18nData && i18nData.lang) || 'zh';
+    return lang === 'zh' || lang === 'zh-Hant';
+  }
+  function uiLocaleTag() { return (i18nData && i18nData.tag) || 'zh-CN'; }
+  function uiText(fallback, i18nMap) {
+    if (!i18nMap || typeof i18nMap !== 'object') return fallback;
+    var lang = (i18nData && i18nData.lang) || 'zh';
+    if (typeof i18nMap[lang] === 'string' && i18nMap[lang].trim()) return i18nMap[lang];
+    var base = lang === 'zh-Hant' ? 'zh' : lang === 'zh' ? 'zh' : 'en';
+    if (typeof i18nMap[base] === 'string' && i18nMap[base].trim()) return i18nMap[base];
+    return fallback;
+  }
+  function uiSender(from, seed) {
+    if (seed || from === '海边邮局') return tr('sender.seasidePost', '海边邮局');
+    if (from === '一位陌生人') return tr('sender.stranger', '一位陌生人');
+    return from || '';
+  }
+  if (typeof window !== 'undefined') window.__bottleTr = tr;
+
   var state = null;
   var actor = 'bot'; // Each visit starts with a free-choice invitation, never a direct catch.
   var busy = false;
@@ -175,6 +281,9 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   var timer = null;
   var toastTimer = null;
   var openedLetters = Object.create(null);
+  var seedLangChoice = Object.create(null);
+  var translationModeChoice = Object.create(null);
+  var quietTranslatePending = Object.create(null);
   var category = readPref('bottle-category', 'received');
   if (['received', 'seed', 'reply', 'sent', 'stars'].indexOf(category) < 0) category = 'received';
   var refreshSequence = 0;
@@ -212,7 +321,18 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   ${readerScript}
   ${stationeryScript}
   ${starScript}
-  var themes = { custom: { name: '我的颜色', light: '#f0f4fb', dark: '#151d2e' }, ocean: { name: '潮蓝', light: '#f0f4fb', dark: '#151d2e' }, paper: { name: '暖纸', light: '#f2e6cc', dark: '#251e16' }, epistle: { name: '书信', light: '#f5f3ec', dark: '#1a1a20' },host:{name:'宿主配色',light:'#f0f4fb',dark:'#151d2e'} };
+  ${personalScript}
+  function themeNames() {
+    return {
+      custom: { name: tr('mailbox.theme.custom', '我的颜色'), light: '#f0f4fb', dark: '#151d2e' },
+      unnori: { name: tr('mailbox.theme.unnori', '云纪手账'), light: '#fff8fb', dark: '#1a1722' },
+      ocean: { name: tr('mailbox.theme.ocean', '潮蓝'), light: '#f0f4fb', dark: '#151d2e' },
+      paper: { name: tr('mailbox.theme.paper', '暖纸'), light: '#f2e6cc', dark: '#251e16' },
+      epistle: { name: tr('mailbox.theme.epistle', '书信'), light: '#f5f3ec', dark: '#1a1a20' },
+      host: { name: tr('mailbox.theme.host', '宿主配色'), light: '#f0f4fb', dark: '#151d2e' }
+    };
+  }
+  var themes = themeNames();
   var themePicker = document.getElementById('theme-picker');
   var themeMenu = document.getElementById('theme-menu');
   var themeToggle = document.getElementById('theme-toggle');
@@ -230,8 +350,6 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       if (/^#[0-9a-f]{6}$/i.test(saved.customColor || '')) customColor = saved.customColor;
       if (/^[a-f0-9]{64}\\.(png|jpg|webp)$/.test(saved.background || '')) {
         backgroundId = saved.background;
-        // Older custom images implicitly used 82% transparency. A prior empty
-        // background adopts the new default rather than that legacy fallback.
         backgroundTransparency = typeof saved.backgroundTransparency === 'number'
           ? Math.max(0,Math.min(100,saved.backgroundTransparency))
           : backgroundId === defaultBackground.id ? defaultBackground.transparency : 82;
@@ -245,11 +363,12 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     appearanceSave = appearanceSave.then(function () {
       return fetch('/appearance', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-bottle': '1' }, body: JSON.stringify(preference) })
         .then(function (res) { if (!res.ok) throw new Error('appearance unavailable');
-          document.getElementById('theme-card-note').textContent = '已记住，桌面信笺也会换上相同配色。'; })
-        .catch(function () { document.getElementById('theme-card-note').textContent = '网页已换色，暂未同步到桌面信笺；再次选择可重试。'; });
+          document.getElementById('theme-card-note').textContent = tr('mailbox.theme.cardNoteSaved', '已记住，桌面信笺也会换上相同配色。'); })
+        .catch(function () { document.getElementById('theme-card-note').textContent = tr('mailbox.theme.cardNoteFailed', '网页已换色，暂未同步到桌面信笺；再次选择可重试。'); });
     });
   }
   function applyTheme(value, persist) {
+    themes = themeNames();
     currentTheme = Object.prototype.hasOwnProperty.call(themes, value) ? value : 'ocean';
     var appearance = appearanceMode === 'system' ? (darkQuery && darkQuery.matches ? 'dark' : 'light') : appearanceMode;
     if(currentTheme==='host'&&hostSnapshot)appearance=hostSnapshot.appearance;
@@ -259,11 +378,72 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     document.getElementById('browser-theme-color').setAttribute('content', themes[currentTheme][appearance]);
     Object.keys(themes).forEach(function (key) { document.getElementById('theme-' + key).setAttribute('aria-pressed', String(key === currentTheme)); });
     ['system', 'light', 'dark'].forEach(function (key) { document.getElementById('mode-' + key).setAttribute('aria-pressed', String(key === appearanceMode));document.getElementById('mode-'+key).disabled=currentTheme==='host'&&!!hostSnapshot; });
-    document.getElementById('theme-sync-note').textContent = currentTheme==='host'?(hostSnapshot?'当前跟随：'+hostSnapshot.selectedId+'；明暗采用最近快照，从扩展面板重新打开信箱可更新。':'尚未采集宿主配色，先用潮蓝；请从扩展面板打开一次信箱。'):'明暗可以自由选择，配色会为你记住。';
+    document.getElementById('theme-sync-note').textContent = currentTheme==='host'
+      ? (hostSnapshot ? tr('mailbox.theme.syncNoteHost', '当前跟随：{id}；明暗采用最近快照，从扩展面板重新打开信箱可更新。', { id: hostSnapshot.selectedId }) : tr('mailbox.theme.syncNoteHostEmpty', '尚未采集宿主配色，先用潮蓝；请从扩展面板打开一次信箱。'))
+      : tr('mailbox.theme.syncNoteDefault', '明暗可以自由选择，配色会为你记住。');
     applyCustomization(appearance);
     if (currentTheme === 'custom' && customColors[appearance]) document.getElementById('browser-theme-color').setAttribute('content', customColors[appearance].paper);
     if(currentTheme==='host'&&hostSnapshot&&hostColors.paper)document.getElementById('browser-theme-color').setAttribute('content',hostColors.paper);
     if (persist) { savePref('bottle-theme', currentTheme); syncAppearance(); }
+  }
+  function applyLocaleDom() {
+    document.documentElement.lang = uiLocaleTag();
+    document.querySelectorAll('[data-i18n]').forEach(function (node) {
+      var key = node.getAttribute('data-i18n');
+      if (key) node.textContent = tr(key, node.textContent);
+    });
+    document.querySelectorAll('[data-i18n-aria]').forEach(function (node) {
+      var key = node.getAttribute('data-i18n-aria');
+      if (key) node.setAttribute('aria-label', tr(key, node.getAttribute('aria-label') || ''));
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (node) {
+      var key = node.getAttribute('data-i18n-placeholder');
+      if (key) node.setAttribute('placeholder', tr(key, node.getAttribute('placeholder') || ''));
+    });
+    var feedbackLabel = document.querySelector('#feedback-entry span');
+    if (feedbackLabel) feedbackLabel.textContent = tr('mailbox.feedback', '反馈');
+    var feedbackWhisper = document.getElementById('feedback-whisper');
+    if (feedbackWhisper && feedbackWhisper.firstChild) feedbackWhisper.firstChild.textContent = tr('mailbox.feedback.whisper', '甚至只是来找我闲聊，也可以。');
+    var fold = document.getElementById('book-fold-label');
+    if (fold) {
+      fold.setAttribute('data-expand', tr('mailbox.book.foldExpand', '展开 ↓'));
+      fold.setAttribute('data-collapse', tr('mailbox.book.foldCollapse', '收起 ↑'));
+    }
+    applyTheme(currentTheme, false);
+    if (typeof applyReadingSize === 'function') applyReadingSize(readerSize.value, false);
+    if (window.bottleSound && window.bottleSound.refreshLocale) window.bottleSound.refreshLocale();
+    var listNode = document.getElementById('mail-list');
+    if (listNode) listNode._renderKey = '';
+    renderedState = '';
+    if (state) {
+      render();
+      renderPaperDraft(state.noteDraft);
+      if (typeof refreshPapers === 'function') refreshPapers(true);
+    } else {
+      document.title = tr('mailbox.title', '漂流瓶 · 信箱');
+    }
+  }
+  var langSelect = document.getElementById('language-select');
+  if (langSelect) {
+    langSelect.onchange = function () {
+      var pref = langSelect.value;
+      var noteNode = document.getElementById('language-note');
+      langSelect.disabled = true;
+      fetch('/language', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-bottle': '1' },
+        body: JSON.stringify({ preference: pref })
+      }).then(function (res) { return res.json(); }).then(function (result) {
+        if (!result || result.ok !== true || !result.i18n) throw new Error('language');
+        i18nData = result.i18n;
+        applyLocaleDom();
+        if (noteNode) noteNode.textContent = tr('mailbox.lang.saved', '语言偏好已记住，其他设备与桌面卡片会一并同步。');
+      }).catch(function () {
+        if (noteNode) noteNode.textContent = tr('mailbox.lang.failed', '语言设置未能保存，请稍后重试。');
+      }).then(function () {
+        langSelect.disabled = false;
+      });
+    };
   }
   ['system', 'light', 'dark'].forEach(function (mode) {
     document.getElementById('mode-' + mode).onclick = function () { appearanceMode = mode; savePref('bottle-appearance', mode); applyTheme(currentTheme, false); syncAppearance(); };
@@ -282,7 +462,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     document.getElementById('theme-' + currentTheme).focus();
   };
   Object.keys(themes).forEach(function (key) {
-    document.getElementById('theme-' + key).onclick = function () { customColorRequest++; applyTheme(key, true); document.getElementById('customization-note').textContent = '颜色和背景会保存在这只信箱，其他设备也能看到。'; };
+    document.getElementById('theme-' + key).onclick = function () { customColorRequest++; applyTheme(key, true); document.getElementById('customization-note').textContent = tr('mailbox.theme.customSavedNote', '颜色和背景会保存在这只信箱，其他设备也能看到。'); };
   });
   applyTheme(currentTheme, false);
   document.addEventListener('click', function (event) {
@@ -320,6 +500,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'icon');
     svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
     var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     use.setAttribute('href', '#i-' + name);
     svg.appendChild(use);
@@ -353,7 +534,11 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   function syncArchiveDate() {
     var date = document.getElementById('letter-date').value;
     var parts = /^([0-9]{4,})-([0-9]{2})-([0-9]{2})$/.exec(date);
-    document.getElementById('letter-date-label').textContent = parts ? parts[1] + '年' + Number(parts[2]) + '月' + Number(parts[3]) + '日' : '选择日期';
+    var zh = typeof isZhUi === 'function' ? isZhUi() : true;
+    var choose = typeof tr === 'function' ? tr('mailbox.book.dateChoose', '选择日期') : '选择日期';
+    document.getElementById('letter-date-label').textContent = parts
+      ? (zh ? parts[1] + '年' + Number(parts[2]) + '月' + Number(parts[3]) + '日' : parts[1] + '-' + parts[2] + '-' + parts[3])
+      : choose;
   }
   function visibleItems(items, timeOf) {
     var date = document.getElementById('letter-date').value;
@@ -385,8 +570,6 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     node.className = 'toast on' + (bad ? ' bad' : '');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
-      // Keep the tone class while opacity fades. Removing the error class here makes an
-      // error toast flash into the normal palette during its last transition.
       node.className = 'toast' + (bad ? ' bad' : '');
     }, 2600);
   }
@@ -394,7 +577,8 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   function fmt(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
-    return d.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+    var tag = typeof uiLocaleTag === 'function' ? uiLocaleTag() : 'zh-CN';
+    return d.toLocaleDateString(tag, { year: 'numeric', month: 'long', day: 'numeric' });
   }
 
   function run(path, button, payload) {
@@ -407,18 +591,18 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       button.disabled = false;
       button.removeAttribute('aria-busy');
       if (!res || res.ok !== true) {
-        toast((res && res.message) || '没成，再试一次。', !(res && res.reason === 'tide_out'));
+        toast((res && res.message) || tr('mailbox.toast.actionFailed', '没成，再试一次。'), !(res && res.reason === 'tide_out'));
         refresh();
         return;
       }
       if (path === '/open' || path === '/reply') { waiting = true; waitStarted = Date.now(); }
-      toast(res.message || '好了。');
+      toast(res.message || tr('mailbox.toast.actionDone', '好了。'));
       refresh();
     }).catch(function () {
       busy = false;
       button.disabled = false;
       button.removeAttribute('aria-busy');
-      toast('信箱暂时打不开，稍后再试一次。', true);
+      toast(tr('mailbox.toast.offline', '信箱暂时打不开，稍后再试一次。'), true);
     });
   }
 
@@ -427,11 +611,15 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     list.forEach(function (item) {
       var btn = el('button', 'btn ' + (item.style || ''), item.label);
       btn.type = 'button';
+      if (item.offshore || item.repost) btn.setAttribute('aria-haspopup', 'dialog');
       if (item.disabled) {
         btn.disabled = true;
         btn.setAttribute('aria-disabled', 'true');
       } else {
         btn.onclick = function () {
+          if (item.confirm && !window.confirm(item.confirm)) return;
+          if (item.offshore) { confirmOffshore(item.letterId, btn); return; }
+          if (item.repost) { confirmRepost(item.repost, btn); return; }
           run(item.path, btn, item.ref ? {kind:item.kind,draftId:item.ref.draftId,revision:item.ref.revision} : item.letterId ? {letterId:item.letterId} : item.kind ? { kind: item.kind } : undefined);
         };
       }
@@ -440,33 +628,101 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     return box;
   }
 
+  var repostDialog = document.getElementById('repost-dialog'), reviewingRepost;
+  function sameRepost() {
+    return reviewingRepost && (state.sent || []).some(function(row) {
+      return row.letterId === reviewingRepost.letterId && JSON.stringify(row) === JSON.stringify(reviewingRepost);
+    });
+  }
+  function confirmRepost(item, trigger) {
+    if (busy || repostDialog.open) return;
+    reviewingRepost = item;
+    if (!sameRepost()) { reviewingRepost = null; refresh(); return; }
+    document.getElementById('repost-copy').textContent = tr('mailbox.repost.' + item.repost);
+    var hints = [tr(item.unsigned ? 'mailbox.repost.legacy' : 'mailbox.repost.exact')];
+    if (item.downgraded) hints.push(tr('mailbox.repost.downgraded'));
+    document.getElementById('repost-detail').textContent = hints.join(' ');
+    var confirm = document.getElementById('repost-confirm');
+    confirm.textContent = trigger.textContent;
+    confirm.onclick = function() {
+      var current = repostDialog.open && sameRepost();
+      repostDialog.close();
+      if (current) run('/repost', trigger, {letterId:item.letterId,price:item.repost});
+      else refresh();
+    };
+    repostDialog.showModal();
+  }
+  document.getElementById('repost-cancel').onclick = function() { repostDialog.close(); };
+  repostDialog.addEventListener('close', function() {
+    if (repostDialog.open) return;
+    reviewingRepost = null;
+    document.getElementById('repost-confirm').onclick = null;
+    focusDeskArrival();
+  });
+
+  document.getElementById('offshore-dialog').addEventListener('close', focusDeskArrival);
+  function confirmOffshore(id, trigger) {
+    if (busy || starPending || !state.held || !state.held.offshore || state.held.letterId !== id) return;
+    var dialog = document.getElementById('offshore-dialog');
+    dialog.dataset.letterId = id;
+    var star = document.getElementById('offshore-star');
+    star.checked = false;
+    star.disabled = !state.held.body || starRows().some(function(row) { return row.letterId === id; });
+    document.getElementById('offshore-star-label').hidden = star.disabled;
+    document.getElementById('offshore-cancel').onclick = function() { dialog.close(); };
+    document.getElementById('offshore-confirm').onclick = function() {
+      dialog.close();
+      if (!state.held || state.held.letterId !== id || !state.held.offshore) return;
+      run('/dismiss', trigger, {letterId:id, offshore:true, star:!star.disabled && star.checked});
+    };
+    dialog.showModal();
+  }
+
   function renderDraft(draft, s) {
     var card = el('div', 'card draft-card');
     var isLetter = draft.kind === 'letter';
     card.dataset.kind = draft.kind;
-      card.dataset.draftId = draft.draftId || '';
-      card.id = 'draft-' + draft.draftId;
+    card.dataset.draftId = draft.draftId || '';
+    card.id = 'draft-' + draft.draftId;
     var topic = isLetter ? draft.topic : null;
-    card.appendChild(el('div', 'eyebrow', isLetter ? '信稿 · 尚未寄出' : '回信稿 · 尚未寄出'));
-    if (!isLetter) card.appendChild(el('h2', 'title', '回信'));
-    if (draft.source) card.appendChild(el('div', 'meta', '来自本机程序 ' + draft.source.name + '，尚未确认寄出。'));
-    card.appendChild(letterSheet({ topic: isLetter ? topic || '无题信' : null, body: draft.body, own: true, signature: draft.source ? null : botName(), heading: 'h2', stationery: draft.stationery }));
+    card.appendChild(el('div', 'eyebrow', isLetter ? tr('mailbox.draft.eyebrowLetter', '信稿 · 尚未寄出') : tr('mailbox.draft.eyebrowReply', '回信稿 · 尚未寄出')));
+    if (!isLetter) card.appendChild(el('h2', 'title', tr('mailbox.draft.replyHeading', '回信')));
+    if (draft.source) card.appendChild(el('div', 'meta', tr('mailbox.draft.bridgeSource', '来自本机程序 {name}，尚未确认寄出。', { name: draft.source.name })));
+    card.appendChild(letterSheet({ topic: isLetter ? topic || tr('mailbox.draft.untitled', '无题信') : null, body: draft.body, own: true, signature: draft.source ? null : botName(), heading: 'h2', stationery: draft.stationery }));
 
     var draftOriginal = s.held && draft.letterId === s.held.letterId ? s.held : (s.received || []).find(function(r) { return r.letterId === draft.letterId; });
-    if (!isLetter && draftOriginal) {
+    if (!isLetter && draftOriginal && draftOriginal.settling) {
+      card.appendChild(el('div','hint',tr('mailbox.offshore.settling')));
+      return card;
+    }
+    if (draft.deliveryLocked) {
+      var confirmed = draft.deliveryLocked === 'confirmed';
+      card.appendChild(el('div','hint',tr(isLetter ? (confirmed ? 'mailbox.repost.receipt' : 'mailbox.repost.checking') :
+        (confirmed ? 'mailbox.offshore.receipt' : 'mailbox.offshore.pending'))));
+      if (confirmed) card.appendChild(buttons([{label:tr('mailbox.offshore.saveReceipt'),path:'/send',kind:draft.kind,ref:draft,style:'seal'}]));
+      else if (isLetter) card.appendChild(buttons([{label:tr('mailbox.repost.discard'),confirm:tr('mailbox.repost.discardCheck'),path:'/discard',kind:'letter',ref:draft,style:'ghost'}]));
+      return card;
+    }
+    var offshore = !isLetter && !draft.sendFailure && draftOriginal && draftOriginal.offshore;
+    var otherReservation = offshore && draftOriginal.protectedUntil && !draft.autoSendPending;
+    if (offshore) offshoreInfo(card, draftOriginal, draft.autoSendPending);
+    if (!isLetter && draftOriginal && draftOriginal.body) {
       var detail = rememberDetails(el('details', 'original'), 'original:' + draftOriginal.letterId);
-      detail.appendChild(el('summary', null, '看看原来那一封（来自 ' + (draftOriginal.signature || draftOriginal.from) + '）'));
-      detail.appendChild(letterSheet({ topic: draftOriginal.topic, body: draftOriginal.body, fontId: draftOriginal.fontId, signature: draftOriginal.signature || draftOriginal.from, stationery: draftOriginal.stationery }));
+      detail.appendChild(el('summary', null, tr('mailbox.draft.originalSummary', '看看原来那一封（来自 {from}）', { from: draftOriginal.signature || uiSender(draftOriginal.from, draftOriginal.seed) })));
+      detail.appendChild(letterSheet({ topic: draftOriginal.topic, body: draftOriginal.body, fontId: draftOriginal.fontId, signature: draftOriginal.signature || uiSender(draftOriginal.from, draftOriginal.seed), stationery: draftOriginal.stationery }));
       card.appendChild(detail);
     }
 
-    card.appendChild(el('div','meta',draft.status||(draft.sendFailure?'已失效':draft.autoSendAt?(Date.now()>=draft.autoSendAt?'补寄中':'已安排定时寄出'):'待确认')));
-    card.appendChild(el('div', 'meta', draft.chars + ' / 120 字'));
+    card.appendChild(el('div','meta',draft.status||(draft.sendFailure?tr('draftStatus.expired','已失效'):draft.autoSendAt?(Date.now()>=draft.autoSendAt?tr('draftStatus.retrying','补寄中'):tr('draftStatus.scheduled','已安排定时寄出')):tr('draftStatus.pending','待确认'))));
+    var charsText = draft.textLimitV === 2 && typeof draft.rawChars === 'number' && draft.rawChars !== draft.chars
+      ? tr('mailbox.draft.weightedChars', '{chars} / {max} 单位（原文 {raw} 字符）', { chars: draft.chars, max: 120, raw: draft.rawChars })
+      : tr('mailbox.draft.chars', '{chars} / {max} 字', { chars: draft.chars, max: 120 });
+    card.appendChild(el('div', 'meta', charsText));
     if (!isLetter) {
       var minutes = draft.autoSendAt ? Math.max(0, Math.ceil((draft.autoSendAt - Date.now()) / 60000)) : null;
-      card.appendChild(el('div', 'hint', draft.sendFailure ? '原信已回海或失效，补寄已停止。这份未寄出的回信仍保留在本机，可查看或放弃。' : draft.autoSendAt
-        ? minutes > 0 ? '约 ' + minutes + ' 分钟后自动寄出，也可以现在寄出。重写保留原倒计时，期间这只瓶子不会自动回海。' : '补寄中：草稿仍保留，恢复连接后继续按原约定尝试。'
-        : draft.autoSendPending ? '正在向海边确认自动寄出时间；确认后开始两小时倒计时。' : draft.sendPolicy === 'manual' ? '这封回信等待明确寄出，沿用原信有效期，不会自动寄出。' : '当前海边暂不支持自动寄出保护，请手动寄出这封回信。'));
+      card.appendChild(el('div', 'hint', draft.sendFailure ? tr('mailbox.draft.replyExpired', '原信已回海或失效，补寄已停止。这份未寄出的回信仍保留在本机，可查看或放弃。') : draft.autoSendAt
+        ? minutes > 0 ? tr('mailbox.draft.replyAutoMinutes', '约 {minutes} 分钟后自动寄出，也可以现在寄出。重写保留原倒计时，期间这只瓶子不会自动回海。', { minutes: minutes }) : tr('mailbox.draft.replyRetrying', '补寄中：草稿仍保留，恢复连接后继续按原约定尝试。')
+        : draft.autoSendPending ? tr('mailbox.draft.replyAutoPending', '正在向海边确认自动寄出时间；确认后开始两小时倒计时。') : draft.sendPolicy === 'manual' ? tr('mailbox.draft.replyManual', '这封回信等待明确寄出，沿用原信有效期，不会自动寄出。') : tr('mailbox.draft.replyUnsupported', '当前海边暂不支持自动寄出保护，请手动寄出这封回信。')));
     }
 
     if (draft.hints && draft.hints.length) {
@@ -480,101 +736,447 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       card.appendChild(hints);
     }
 
-    // 回信额度用完时：寄出先灰着，旁边留「扔回海里」——也可以放着等明天额度回来再寄
     var canReply = s.canReply !== false || !!draft.autoSendAt;
     var actions;
-    if (draft.sendFailure) {
-      actions = [{ label: '放弃这份未寄稿', path: '/discard', style: 'ghost', kind: draft.kind }];
+    if (draft.shelved) {
+      card.appendChild(el('div','hint',tr('mailbox.desk.shelved')));
+      actions=[];
+    } else if (draft.sendFailure) {
+      actions = [{ label: tr('mailbox.btn.discardExpired', '放弃这份未寄稿'), path: '/discard', style: 'ghost', kind: draft.kind }];
     } else if (!isLetter && !canReply) {
       actions = [
-        { label: '多等一天', path: '/send', style: 'seal', kind: draft.kind, disabled: true },
-        { label: '扔回海里', path: '/dismiss', style: 'ghost' }
+        { label: tr('mailbox.btn.waitDay', '多等一天'), path: '/send', style: 'seal', kind: draft.kind, disabled: true },
+        {label:tr('mailbox.btn.discard','算了吧'),path:'/discard',kind:draft.kind,style:'ghost'}
       ];
-      card.appendChild(el('div', 'hint spent', '今天的回信次数用完了。可以先放着，等明天再寄；也可以扔回海里，让别人去回。'));
+      card.appendChild(el('div', 'hint spent', offshore ? tr('mailbox.offshore.quota') : tr('mailbox.draft.noReplyLeft', '今天的回信次数用完了。可以先放着，等明天再寄；也可以扔回海里，让别人去回。')));
     } else {
       actions = [
-        { label: draft.hints && draft.hints.length ? '仍然寄出' : '寄出去', path: '/send', style: 'seal', kind: draft.kind },
-        { label: '重写', path: '/rewrite', style: 'ghost', kind: draft.kind }
+        { label: draft.hints && draft.hints.length ? tr('mailbox.btn.sendAnyway', '仍然寄出') : tr('mailbox.btn.send', '寄出去'), path: '/send', style: 'seal', kind: draft.kind },
+        { label: tr('mailbox.btn.rewrite', '重写'), path: '/rewrite', style: 'ghost', kind: draft.kind }
       ];
-      // 放弃回信稿会取消自动寄出，原信仍按最初的期限回海。
-      actions.push({ label: '算了吧', path: '/discard', style: 'ghost', kind: draft.kind });
+      actions.push({ label: tr('mailbox.btn.discard', '算了吧'), path: '/discard', style: 'ghost', kind: draft.kind });
     }
+    if (otherReservation || (offshore && !draftOriginal.body && !draft.autoSendPending))
+      actions = actions.filter(function (a) { return a.path === '/discard'; });
+    if (offshore && !draft.autoSendPending) actions.push(offshoreAction(draftOriginal));
     actions.forEach(function(action){if(['/send','/rewrite','/discard'].indexOf(action.path)>=0 && draft.draftId)action.ref={draftId:draft.draftId,revision:draft.revision};});
-    card.appendChild(buttons(actions));
+    if(isLetter && s.quota && s.quota.maintenance && s.quota.maintenance.blockThrow)
+      actions.forEach(function(a){if(a.path==='/send')a.disabled=true;});
+    if(actions.length)card.appendChild(buttons(actions));
+    if(typeof reminderChoices==='function' && !draft.autoSendAt && !otherReservation)reminderChoices(card,draft);
     return card;
   }
 
   function renderHeld(s) {
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      if (!v) return fb;
+      return String(fb).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) { return v[k] !== undefined ? String(v[k]) : m; });
+    };
+    var _sender = typeof uiSender === 'function' ? uiSender : function (f) { return f || ''; };
     var card = el('div', 'card');
+    if (s.held.settling) {
+      card.appendChild(el('div','hint',_t('mailbox.offshore.settling')));
+      return card;
+    }
     if (s.held.dead) return renderDeadHeld(s, card);
     if (s.held.seed) return renderSeedHeld(s, card);
+    if (!s.held.body) {
+      card.appendChild(el('div','eyebrow',_t('mailbox.held.eyebrow','捞到一封 · 来自 ')+_sender(s.held.from,false)));
+      if (s.held.offshore) {
+        offshoreInfo(card,s.held);
+        card.appendChild(buttons([offshoreAction(s.held)]));
+      } else {
+        card.appendChild(el('p','hint',_t('mailbox.held.downloadFailed','这封信还没下载完整，可以再试一次。')));
+        card.appendChild(buttons([{label:_t('mailbox.held.retry','重新取信'),path:'/held/retry',letterId:s.held.letterId,style:'seal'},
+          {label:_t('mailbox.btn.dismiss','扔回海里'),path:'/dismiss',letterId:s.held.letterId,style:'ghost'}]));
+      }
+      return card;
+    }
 
-    var head = el('div', 'eyebrow', '捞到一封 · 来自 ');
-    head.appendChild(el('span', 'who', s.held.from));
+    var trInfo = letterTranslationState(s.held.letterId, 'body', s.held.translations, s.held.body, s.held.topic, false);
+    var heldTopic = trInfo && trInfo.mode === 'trans' && (trInfo.entry.title || trInfo.entry.topic) ? (trInfo.entry.title || trInfo.entry.topic) : s.held.topic;
+    var heldBody = trInfo && trInfo.mode === 'trans' ? trInfo.entry.body : s.held.body;
+
+    var head = el('div', 'eyebrow', _t('mailbox.held.eyebrow', '捞到一封 · 来自 '));
+    head.appendChild(el('span', 'who', _sender(s.held.from, false)));
     head.classList.add('star-held-heading');
     head.appendChild(starButton(s.held.letterId));
     card.appendChild(head);
-    if (!s.held.topic) card.appendChild(el('h2', 'title', '还没决定要不要回'));
-    card.appendChild(letterSheet({ topic: s.held.topic, body: s.held.body, fontId: s.held.fontId, signature: s.held.from, heading: 'h2', stationery: s.held.stationery }));
+    if (!heldTopic) card.appendChild(el('h2', 'title', _t('mailbox.held.undecidedTitle', '还没决定要不要回')));
+    var heldBar = buildTranslationBar({
+      letterId: s.held.letterId,
+      part: 'body',
+      body: s.held.body,
+      title: s.held.topic,
+      seed: false,
+      info: trInfo,
+      onChange: function () { if (typeof render === 'function') { renderedState = ''; render(); } }
+    });
+    if (heldBar) card.appendChild(heldBar);
+    card.appendChild(letterSheet({ topic: heldTopic, body: heldBody, fontId: s.held.fontId, signature: _sender(s.held.from, false), heading: 'h2', stationery: s.held.stationery }));
+    if (trInfo && trInfo.mode === 'both') card.appendChild(buildBilingualPanel(trInfo));
     appendReceivedStamp(card,s.held.receivedAt);
-    card.appendChild(el('div', 'meta', s.held.readAt ? botName() + '已经读过了' : s.held.hoursLeft > 0 ? '还有 ' + s.held.hoursLeft + ' 小时回海' : '等你决定如何处理'));
-    if (s.held.readAt && s.held.hoursLeft > 0) card.appendChild(el('div', 'meta', '还有 ' + s.held.hoursLeft + ' 小时回海。'));
-    // 今天回不了就直说，别让人点了「回信」才发现第 4 封被 429
+    if (s.held.readAt) card.appendChild(el('div','meta',_t('mailbox.held.readByBot', '{bot}已经读过了', { bot: botName() })));
+    if (s.held.offshore) offshoreInfo(card,s.held);
+    else if (s.held.hoursLeft > 0) card.appendChild(el('div','meta',s.held.readAt ? _t('mailbox.held.hoursLeftDot', '还有 {hours} 小时回海。', { hours: s.held.hoursLeft }) : _t('mailbox.held.hoursLeft', '还有 {hours} 小时回海', { hours: s.held.hoursLeft })));
+    else if (!s.held.readAt) card.appendChild(el('div','meta',_t('mailbox.held.waitDecision','等你决定如何处理')));
     if (s.canReply === false) {
-      card.appendChild(el('div', 'hint spent', '今天的回信次数用完了。可以留着，等明天再回；也可以扔回海里，让别人去回。'));
+      card.appendChild(el('div', 'hint spent', s.held.offshore ? _t('mailbox.offshore.quota') : _t('mailbox.held.noReplyLeft', '今天的回信次数用完了。可以留着，等明天再回；也可以扔回海里，让别人去回。')));
     }
-    if (s.held.readAt && s.quota && s.quota.reply_draft_hold) card.appendChild(el('div', 'hint', '点「写回信」并写好草稿后，将在两小时后自动寄出；也可以提前寄出、重写或放弃。'));
-    card.appendChild(buttons(s.held.readAt ? [
-      {label:'写回信',path:'/reply',style:'seal',disabled:s.canReply===false},
-      {label:'扔回海里',path:'/dismiss',style:'ghost'}
-    ] : [
-      {label:'一起读',path:'/read',style:'seal'},
-      {label:'扔回海里',path:'/dismiss',style:'ghost'}
+    if (s.held.readAt && !s.held.protectedUntil && s.quota && s.quota.reply_draft_hold) card.appendChild(el('div', 'hint', _t('mailbox.held.autoSendHint', '点「写回信」并写好草稿后，将在两小时后自动寄出；也可以提前寄出、重写或放弃。')));
+    card.appendChild(buttons([
+      s.held.readAt ? {label:_t('mailbox.btn.writeReply','写回信'),path:'/reply',letterId:s.held.letterId,style:'seal',disabled:s.canReply===false || !!s.held.protectedUntil}
+        : {label:_t('mailbox.btn.readTogether','一起读'),path:'/read',letterId:s.held.letterId,style:'seal'},
+      s.held.offshore ? offshoreAction(s.held) : {label:_t('mailbox.btn.dismiss','扔回海里'),path:'/dismiss',letterId:s.held.letterId,style:'ghost',disabled:!!s.held.protectedUntil}
     ]));
     return card;
   }
 
-  // 海边邮局寄来的那一封：来源如实写出来，而且说清楚它不回信（§13.1 / §13.7）。
-  // 没有「回信」按钮——留一个点了也没用的按钮，等于骗人类。
-  //
-  // 标题的位置放 topic（那才是这封信的名字）；「它不会回信」是状态，属于下面那行小字。
-  // 它的字被海带走了：只剩一条路——把这封信留在自己的信册里。
+  function offshoreAction(held) {
+    return {label:tr('mailbox.offshore.action'),letterId:held.letterId,offshore:true,style:'ghost',disabled:!!held.protectedUntil};
+  }
+
+  function offshoreInfo(card,held,scheduledHere) {
+    var reservedElsewhere = held.protectedUntil && !scheduledHere;
+    card.appendChild(el('div','hint',tr(!held.body ? 'mailbox.offshore.missing' : reservedElsewhere ? 'mailbox.offshore.otherReservation' : 'mailbox.offshore.restored')));
+    var at = held.protectedUntil || held.windowUntil;
+    if (at) {
+      var time = new Date(at).toLocaleString(uiLocaleTag(),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+      card.appendChild(el('div','meta',tr(held.protectedUntil?'mailbox.offshore.protected':'mailbox.offshore.until','{time}',{time:time})));
+    }
+  }
+
   function renderDeadHeld(s, card) {
-    var head = el('div', 'eyebrow', '捞到一封 · 来自 ');
-    head.appendChild(el('span', 'who', s.held.from));
+    var _t = typeof tr === 'function' ? tr : function (_k, fb) { return fb; };
+    var _sender = typeof uiSender === 'function' ? uiSender : function (f) { return f || ''; };
+    var head = el('div', 'eyebrow', _t('mailbox.held.eyebrow', '捞到一封 · 来自 '));
+    head.appendChild(el('span', 'who', _sender(s.held.from, false)));
     head.classList.add('star-held-heading');
     head.appendChild(starButton(s.held.letterId));
     card.appendChild(head);
-    card.appendChild(el('h2', 'title', '它的字被海带走了'));
-    card.appendChild(letterSheet({ body: s.held.body || '这封的字已经不在海上了。', fontId: s.held.fontId, signature: s.held.signature || s.held.from, stationery: s.held.stationery }));
+    card.appendChild(el('h2', 'title', _t('mailbox.held.deadTitle', '它的字被海带走了')));
+    card.appendChild(letterSheet({ body: s.held.body || _t('mailbox.held.deadBodyFallback', '这封的字已经不在海上了。'), fontId: s.held.fontId, signature: s.held.signature || _sender(s.held.from, false), stationery: s.held.stationery }));
     appendReceivedStamp(card,s.held.receivedAt);
-    card.appendChild(el('div', 'meta', '海那边已经没有它了，你这边还留着。'));
-    card.appendChild(buttons([{ label: '珍藏', path: '/keep', style: 'seal' }]));
+    card.appendChild(el('div', 'meta', _t('mailbox.held.deadMeta', '海那边已经没有它了，你这边还留着。')));
+    card.appendChild(buttons([{ label: _t('mailbox.btn.keep', '珍藏'), path: '/keep', style: 'seal' }]));
     return card;
   }
 
+  function textHasHan(text) {
+    return /[\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF]/.test(text || '');
+  }
+
+  function textHasSubstantialLatin(text) {
+    var letters = String(text || '').match(/[A-Za-z]/g);
+    return !!(letters && letters.length >= 6);
+  }
+
+  function needsTranslationOffer(body, title) {
+    var sample = ((title || '') + ' ' + (body || '')).trim();
+    if (!sample) return false;
+    var lang = (typeof i18nData !== 'undefined' && i18nData && i18nData.lang) || 'zh';
+    var zh = lang === 'zh' || lang === 'zh-Hant';
+    if (zh) return !textHasHan(sample) && textHasSubstantialLatin(sample);
+    return textHasHan(sample);
+  }
+
+  function hasQuietTranslator() {
+    var caps = (typeof state !== 'undefined' && state && state.translationCapabilities) || null;
+    var hasBrowser = typeof window !== 'undefined' && typeof window.Translator === 'function';
+    return !!(hasBrowser || (caps && (caps.cognition || caps.byok)));
+  }
+
+  function translationModeKey(letterId, part) {
+    return letterId + ':' + part;
+  }
+
+  function letterTranslationState(letterId, part, translations, body, title, isSeed) {
+    if (!translations || typeof translations !== 'object') return null;
+    var lang = (typeof i18nData !== 'undefined' && i18nData && i18nData.lang) || 'zh';
+    var zh = lang === 'zh' || lang === 'zh-Hant';
+    var base = zh ? 'zh' : 'en';
+    var targetLang = translations[lang] ? lang : translations[base] ? base : (isSeed && translations.en ? 'en' : Object.keys(translations)[0]);
+    var entry = targetLang && translations[targetLang];
+    if (!entry || typeof entry.body !== 'string' || !entry.body.trim()) return null;
+    var key = translationModeKey(letterId, part);
+    var chosen = typeof translationModeChoice !== 'undefined' ? translationModeChoice[key] : undefined;
+    if (!chosen && isSeed && typeof seedLangChoice !== 'undefined') {
+      var legacy = seedLangChoice[letterId];
+      if (legacy === 'orig') chosen = 'orig';
+      else if (legacy === targetLang) chosen = 'trans';
+    }
+    if (chosen !== 'orig' && chosen !== 'trans' && chosen !== 'both') {
+      chosen = isSeed ? (zh ? 'orig' : 'trans') : 'trans';
+    }
+    return {
+      targetLang: targetLang,
+      entry: entry,
+      mode: chosen,
+      showingTranslation: chosen === 'trans',
+      source: entry.source || (isSeed ? 'seed-official' : 'pet')
+    };
+  }
+
+  function seedTranslationState(item) {
+    if (!item || !item.seed) return null;
+    return letterTranslationState(item.letterId, 'body', item.translations, item.body, item.topic, true);
+  }
+
+  function translationSourceText(source, _t) {
+    var name = typeof botName === 'function' ? botName() : 'Coo';
+    if (source === 'seed-official') return _t('mailbox.translation.source.seed-official', '官方译文 · 原文未改动');
+    if (source === 'pet') return _t('mailbox.translation.source.pet', '译文 · 由 {bot} 共读翻译', { bot: name });
+    if (source === 'cognition') return _t('mailbox.translation.source.cognition', '本地静默译文 · 原文未改动');
+    if (source === 'browser') return _t('mailbox.translation.source.browser', '浏览器端侧译文 · 原文未改动');
+    if (source === 'translator') return _t('mailbox.translation.source.translator', '外部端点译文 · 原文未改动');
+    return _t('mailbox.translation.officialNote', '官方译文 · 原文未改动');
+  }
+
+  function runBrowserTranslator(body, title, targetLang) {
+    if (typeof window === 'undefined' || typeof window.Translator !== 'function') return Promise.resolve(null);
+    var sourceLang = textHasHan((title || '') + ' ' + (body || '')) ? 'zh' : 'en';
+    var dst = targetLang === 'zh-Hant' ? 'zh' : targetLang;
+    if (sourceLang === dst) return Promise.resolve(null);
+    var availability = typeof window.Translator.availability === 'function'
+      ? window.Translator.availability({ sourceLanguage: sourceLang, targetLanguage: dst })
+      : Promise.resolve('available');
+    return Promise.resolve(availability).then(function (status) {
+      if (status === 'unavailable') return null;
+      return window.Translator.create({ sourceLanguage: sourceLang, targetLanguage: dst });
+    }).then(function (translator) {
+      if (!translator || typeof translator.translate !== 'function') return null;
+      return Promise.resolve(translator.translate(body)).then(function (translatedBody) {
+        if (!title) return { body: translatedBody };
+        return Promise.resolve(translator.translate(title)).then(function (translatedTitle) {
+          return { title: translatedTitle, body: translatedBody };
+        });
+      });
+    }).catch(function () { return null; });
+  }
+
+  function buildBilingualPanel(info) {
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      if (!v) return fb;
+      return String(fb).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) { return v[k] !== undefined ? String(v[k]) : m; });
+    };
+    var panel = el('aside', 'translation-bilingual');
+    panel.appendChild(el('div', 'translation-bilingual-head', _t('mailbox.translation.bilingualLabel', '译文对照') + ' · ' + translationSourceText(info.source, _t)));
+    var titleText = info.entry.title || info.entry.topic;
+    if (titleText) {
+      var titleEl = el('div', 'translation-bilingual-title', titleText);
+      if (!textHasHan(titleText)) titleEl.classList.add('latin-script');
+      panel.appendChild(titleEl);
+    }
+    var bodyEl = el('p', 'translation-bilingual-body', info.entry.body);
+    if (!textHasHan(info.entry.body)) bodyEl.classList.add('latin-script');
+    panel.appendChild(bodyEl);
+    return panel;
+  }
+
+  function buildTranslationBar(opts) {
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      if (!v) return fb;
+      return String(fb).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) { return v[k] !== undefined ? String(v[k]) : m; });
+    };
+    var key = translationModeKey(opts.letterId, opts.part);
+    var info = opts.info;
+    if (info) {
+      var bar = el('div', opts.seed ? 'seed-translation-bar' : 'translation-bar');
+      var pills = el('div', opts.seed ? 'seed-translation-pills' : 'translation-pills');
+      pills.setAttribute('role', 'group');
+      pills.setAttribute('aria-label', _t('mailbox.translation.groupAria', '选择阅读语言'));
+      var origBtn = el('button', null, _t('mailbox.translation.original', '原文'));
+      origBtn.type = 'button';
+      origBtn.setAttribute('aria-pressed', String(info.mode === 'orig'));
+      origBtn.onclick = function () {
+        if (typeof translationModeChoice !== 'undefined') translationModeChoice[key] = 'orig';
+        if (opts.seed && typeof seedLangChoice !== 'undefined') seedLangChoice[opts.letterId] = 'orig';
+        opts.onChange();
+      };
+      var transBtn = el('button', null, info.targetLang.toUpperCase());
+      transBtn.type = 'button';
+      transBtn.setAttribute('aria-pressed', String(info.mode === 'trans'));
+      transBtn.onclick = function () {
+        if (typeof translationModeChoice !== 'undefined') translationModeChoice[key] = 'trans';
+        if (opts.seed && typeof seedLangChoice !== 'undefined') seedLangChoice[opts.letterId] = info.targetLang;
+        opts.onChange();
+      };
+      var bothBtn = el('button', null, _t('mailbox.translation.bilingual', '对照'));
+      bothBtn.type = 'button';
+      bothBtn.setAttribute('aria-pressed', String(info.mode === 'both'));
+      bothBtn.onclick = function () {
+        if (typeof translationModeChoice !== 'undefined') translationModeChoice[key] = 'both';
+        if (opts.seed && typeof seedLangChoice !== 'undefined') seedLangChoice[opts.letterId] = info.targetLang;
+        opts.onChange();
+      };
+      pills.appendChild(origBtn);
+      pills.appendChild(transBtn);
+      pills.appendChild(bothBtn);
+      bar.appendChild(pills);
+      if (info.mode !== 'orig') {
+        bar.appendChild(el('small', opts.seed ? 'seed-translation-note' : 'translation-note', translationSourceText(info.source, _t)));
+      }
+      return bar;
+    }
+
+    if (!needsTranslationOffer(opts.body, opts.title)) return null;
+    var targetLang = (typeof i18nData !== 'undefined' && i18nData && i18nData.lang) || 'zh';
+    var name = typeof botName === 'function' ? botName() : 'Coo';
+    var offerBar = el('div', 'translation-bar translation-offer');
+    var actions = el('div', 'translation-actions');
+
+    var petBtn = el('button', 'translation-btn primary', _t('mailbox.translation.askPet', '请 {bot} 翻译', { bot: name }));
+    petBtn.type = 'button';
+    petBtn.title = _t('mailbox.translation.askPetHint', '此操作会将这封信的原文交给 {bot} 阅读并翻译，不会改动原信。', { bot: name });
+    var caps = (typeof state !== 'undefined' && state && state.translationCapabilities) || null;
+    petBtn.disabled = !!(caps && caps.petBusy);
+    petBtn.onclick = function () {
+      if (petBtn.disabled) return;
+      petBtn.disabled = true;
+      api('/translate/pet', { letterId: opts.letterId, part: opts.part, targetLang: targetLang }).then(function (res) {
+        if (!res || res.ok !== true) {
+          toast((res && res.message) || _t('mailbox.translation.petFailed', '暂时没能递给 {bot}，请稍后再试。', { bot: name }), true);
+          petBtn.disabled = false;
+          return;
+        }
+        if (typeof translationModeChoice !== 'undefined') translationModeChoice[key] = 'trans';
+        toast(res.message || _t('mailbox.translation.petQueued', '已请 {bot} 阅读并翻译这封信，译好后会自动显示在这里。', { bot: name }));
+        if (typeof refresh === 'function') refresh();
+      }).catch(function () {
+        petBtn.disabled = false;
+        toast(_t('mailbox.toast.offline', '信箱暂时打不开，稍后再试一次。'), true);
+      });
+    };
+    actions.appendChild(petBtn);
+
+    if (hasQuietTranslator()) {
+      var choices=[];
+      if(typeof window!=='undefined' && typeof window.Translator==='function')choices.push('browser');
+      if(caps && caps.cognition)choices.push('cognition');
+      if(caps && caps.byok)choices.push('byok');
+      var select=el('select');
+      select.setAttribute('aria-label',_t('personal.channel','翻译渠道'));
+      choices.forEach(function(channel){
+        var option=el('option',null,_t('personal.'+channel,channel));
+        option.value=channel;select.appendChild(option);
+      });
+      var preference='bottle-translation-channel';
+      try{var savedChannel=localStorage.getItem(preference);if(choices.indexOf(savedChannel)>=0)select.value=savedChannel;}catch(e){}
+      select.onchange=function(){try{localStorage.setItem(preference,select.value);}catch(e){}};
+      actions.appendChild(select);
+      var quietBtn = el('button', 'translation-btn', _t('mailbox.translation.quietBtn', '静默速翻'));
+      quietBtn.type = 'button';
+      quietBtn.title = _t('mailbox.translation.quietHint', '静默翻译不打扰主对话，也不改动原文。');
+      quietBtn.disabled = !!(typeof quietTranslatePending !== 'undefined' && quietTranslatePending[key]);
+      quietBtn.onclick = function () {
+        if (quietBtn.disabled) return;
+        quietBtn.disabled = true;
+        if (typeof quietTranslatePending !== 'undefined') quietTranslatePending[key] = true;
+        toast(_t('mailbox.translation.quietPending', '正在静默翻译…'));
+        var channel=select.value;
+        select.onchange();
+        var callServerQuiet = function () {
+          return api('/translate/quiet', { letterId: opts.letterId, part: opts.part, targetLang: targetLang,channel:channel }).then(function (res) {
+            if (!res || res.ok !== true) {
+              toast((res && res.message) || _t('mailbox.translation.quietFailed', '静默翻译暂时没有成功，请稍后再试。'), true);
+              return;
+            }
+            if (typeof translationModeChoice !== 'undefined') translationModeChoice[key] = 'trans';
+            toast(res.message || _t('mailbox.translation.quietDone', '译文已保存在本机。'));
+            if (typeof refresh === 'function') refresh();
+            if (opts.onAfterQuiet) opts.onAfterQuiet();
+          });
+        };
+        var work = channel==='cognition' || channel==='byok'
+          ? callServerQuiet()
+          : runBrowserTranslator(opts.body, opts.title, targetLang).then(function (browserRes) {
+              if (browserRes && browserRes.body) {
+                return api('/translate/cache', {
+                  letterId: opts.letterId,
+                  part: opts.part,
+                  targetLang: targetLang,
+                  title: browserRes.title,
+                  body: browserRes.body
+                }).then(function (res) {
+                  if (!res || res.ok !== true) throw new Error('cache');
+                  if (typeof translationModeChoice !== 'undefined') translationModeChoice[key] = 'trans';
+                  toast(res.message || _t('mailbox.translation.quietDone', '译文已保存在本机。'));
+                  if (typeof refresh === 'function') refresh();
+                  if (opts.onAfterQuiet) opts.onAfterQuiet();
+                });
+              }
+              toast(_t('mailbox.translation.quietFailed', '静默翻译暂时没有成功，请稍后再试。'), true);
+            });
+        Promise.resolve(work).catch(function () {
+          toast(_t('mailbox.translation.quietFailed', '静默翻译暂时没有成功，请稍后再试。'), true);
+        }).then(function () {
+          if (typeof quietTranslatePending !== 'undefined') delete quietTranslatePending[key];
+          quietBtn.disabled = false;
+        });
+      };
+      actions.appendChild(quietBtn);
+    }
+
+    var copyBtn = el('button', 'translation-btn', _t('mailbox.translation.copyOriginal', '复制原文'));
+    copyBtn.type = 'button';
+    copyBtn.onclick = function () {
+      var raw = opts.title ? opts.title + '\\n\\n' + opts.body : opts.body;
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(raw).then(function () {
+          toast(_t('mailbox.translation.copied', '原文已复制。'));
+        }, function () {
+          toast(_t('mailbox.translation.copyFailed', '未能复制，请手动选择原文。'), true);
+        });
+      } else {
+        toast(_t('mailbox.translation.copyFailed', '未能复制，请手动选择原文。'), true);
+      }
+    };
+    actions.appendChild(copyBtn);
+    offerBar.appendChild(actions);
+    return offerBar;
+  }
+
+  function seedTranslationBar(item, info, onChange) {
+    return buildTranslationBar({
+      letterId: item.letterId,
+      part: 'body',
+      body: item.body,
+      title: item.topic,
+      seed: true,
+      info: info,
+      onChange: onChange
+    });
+  }
+
   function renderSeedHeld(s, card) {
-    var head = el('div', 'eyebrow', '海边邮局 · 来自 ');
-    head.appendChild(el('span', 'who', s.held.from));
+    var _t = typeof tr === 'function' ? tr : function (_k, fb) { return fb; };
+    var _sender = typeof uiSender === 'function' ? uiSender : function (f) { return f || ''; };
+    var info = seedTranslationState(s.held);
+    var topic = info && info.mode === 'trans' && (info.entry.title || info.entry.topic) ? (info.entry.title || info.entry.topic) : s.held.topic;
+    var bodyText = info && info.mode === 'trans' ? info.entry.body : s.held.body;
+    var sig = info && info.mode === 'trans' && info.entry.signature ? info.entry.signature : s.held.signature;
+    var head = el('div', 'eyebrow', _t('mailbox.held.seedEyebrow', '海边邮局 · 来自 '));
+    head.appendChild(el('span', 'who', _sender(s.held.from, true)));
     head.classList.add('star-held-heading');
     head.appendChild(starButton(s.held.letterId));
     card.appendChild(head);
-    // 没有 topic 时才用来源顶替标题，免得标题位置空着
-    if (!s.held.topic) card.appendChild(el('h2', 'title', '来自群岛上的某位居民'));
-    card.appendChild(letterSheet({ topic: s.held.topic, body: s.held.body, fontId: s.held.fontId, signature: s.held.signature, heading: 'h2', stationery: s.held.stationery }));
+    if (!topic) card.appendChild(el('h2', 'title', _t('sender.archipelagoResident', '来自群岛上的某位居民')));
+    if (info) {
+      card.appendChild(seedTranslationBar(s.held, info, function () { renderedState = ''; render(); }));
+    }
+    card.appendChild(letterSheet({ topic: topic, body: bodyText, fontId: s.held.fontId, signature: sig, heading: 'h2', stationery: s.held.stationery }));
+    if (info && info.mode === 'both') card.appendChild(buildBilingualPanel(info));
     appendReceivedStamp(card,s.held.receivedAt);
-    card.appendChild(el('div', 'meta', '来自群岛上的某位居民'));
-    card.appendChild(buttons([{ label: '收好', path: '/dismiss', style: 'seal' }]));
+    card.appendChild(el('div', 'meta', _t('sender.archipelagoResident', '来自群岛上的某位居民')));
+    card.appendChild(buttons([{ label: _t('mailbox.btn.stashSeed', '收好'), path: '/dismiss', style: 'seal' }]));
     return card;
   }
 
   function focusDeskArrival() {
-    if (!pendingDeskKey || document.hidden || document.getElementById('feedback-dialog').open || document.getElementById('tip-dialog').open || document.getElementById('star-consent-dialog').open) return;
+    if (!pendingDeskKey || document.hidden || document.querySelector('dialog[open]')) return;
     var entry = deskEntries.find(function (item) { return item.key === pendingDeskKey; });
     if (!entry) { pendingDeskKey = null; return; }
     pendingDeskKey = null;
-    // Called after the whole page render: scrollIntoView resolves the final layout itself.
-    // Avoid requestAnimationFrame, which background mobile tabs may suspend indefinitely.
     if (entry.node.scrollIntoView) entry.node.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: 'center', inline: 'nearest' });
   }
   function updateDeskArrivals(entries) {
@@ -591,16 +1193,14 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var focused = document.activeElement;
     var focusedFold = focused && focused.tagName === 'SUMMARY' && focused.parentElement.dataset.foldKey;
     var stage = document.getElementById('stage');
-    stage.innerHTML = '';
+    stage.textContent = '';
     if (!state) {
       var loading = el('div', 'card');
-      loading.appendChild(el('p', 'empty', '正在看海…'));
+      loading.appendChild(el('p', 'empty', tr('mailbox.desk.loading', '正在看海…')));
       stage.appendChild(loading);
       return;
     }
 
-    // 信稿、手里那封（含回信稿）是两个独立的东西，必须同时显示：
-    // 从前这里是「有草稿就只画草稿」，一封信稿就能把刚捞到的信整块藏掉。
     var replyDraft = state.replyDraft !== undefined ? state.replyDraft : (state.draft && state.draft.kind === 'reply' ? state.draft : null);
     var letterDraft = state.letterDraft !== undefined ? state.letterDraft : (state.draft && state.draft.kind === 'letter' ? state.draft : null);
     var shown = 0, entries = [];
@@ -621,8 +1221,8 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     }
     if (waiting && !replyMatchesHeld) {
       var card = el('div', 'card');
-      card.appendChild(el('div', 'eyebrow', botName() + '正在写回信'));
-      card.appendChild(el('p', 'empty', '写好后，回信草稿就会放到这里。'));
+      card.appendChild(el('div', 'eyebrow', tr('mailbox.desk.writingReply', '{bot}正在写回信', { bot: botName() })));
+      card.appendChild(el('p', 'empty', tr('mailbox.desk.writingReplyDesc', '写好后，回信草稿就会放到这里。')));
       stage.appendChild(card);
       shown += 1;
     }
@@ -634,8 +1234,8 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       var empty = el('div', 'card');
       var box = el('div', 'empty');
       box.appendChild(icon('mail'));
-      box.appendChild(el('div', 'big', '海面很安静'));
-      box.appendChild(el('div', null, botName() + '写好的信，会在这里等你。'));
+      box.appendChild(el('div', 'big', tr('mailbox.desk.quietTitle', '海面很安静')));
+      box.appendChild(el('div', null, tr('mailbox.desk.quietDesc', '{bot}写好的信，会在这里等你。', { bot: botName() })));
       empty.appendChild(box);
       stage.appendChild(empty);
     }
@@ -653,15 +1253,15 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     if (previewId && !window.bottlePreviewLocated) {
       window.bottlePreviewLocated = true;
       var previewDraft = [letterDraft, replyDraft].find(function(d) { return d && d.draftId === previewId; });
-      if (!previewDraft) toast('这份草稿已经不在了，请在信箱查看最新记录。', true);
+      if (!previewDraft) toast(tr('mailbox.draft.missingToast', '这份草稿已经不在了，请在信箱查看最新记录。'), true);
       else {
         var previewNode = document.getElementById('draft-' + previewId);
         if (previewNode && previewNode.scrollIntoView) previewNode.scrollIntoView({block:'center'});
         reveal(previewNode);
-        if (String(previewDraft.revision) !== previewParams.get('revision')) toast('草稿已变化，现在展示最新版；请重新审阅后再决定。', true);
+        if (String(previewDraft.revision) !== previewParams.get('revision')) toast(tr('mailbox.draft.changedToast', '草稿已变化，现在展示最新版；请重新审阅后再决定。'), true);
       }
     }
-    document.title = (letterDraft || replyDraft) ? '● 有草稿 · 漂流瓶' : '漂流瓶 · 信箱';
+    document.title = (letterDraft || replyDraft) ? tr('mailbox.titleDraft', '● 有草稿 · 漂流瓶') : tr('mailbox.title', '漂流瓶 · 信箱');
     if (focusedFold) {
       var replacement = Array.from(document.querySelectorAll('details[data-fold-key]')).find(function (node) { return node.dataset.foldKey === focusedFold; });
       if (replacement) replacement.querySelector('summary').focus({ preventScroll: true });
@@ -670,47 +1270,64 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
 
   function renderTide() {
     var tide = document.getElementById('tide');
-    tide.innerHTML = '';
+    tide.textContent = '';
     var q = state.quota;
     if (!q) {
-      tide.appendChild(el('span', 'chip', '还没连上海边'));
+      tide.appendChild(el('span', 'chip', tr('mailbox.tide.offline', '还没连上海边')));
       return;
     }
     var bottles = el('span', 'chip');
-    bottles.appendChild(document.createTextNode('今天还能寄 '));
+    bottles.appendChild(document.createTextNode(tr('mailbox.tide.bottlesPrefix', '今天还能寄 ')));
     bottles.appendChild(el('b', null, String(q.bottles_left)));
-    bottles.appendChild(document.createTextNode(' 封'));
+    bottles.appendChild(document.createTextNode(tr('mailbox.tide.bottlesSuffix', ' 封')));
     tide.appendChild(bottles);
     var catches = el('span', 'chip');
-    catches.appendChild(document.createTextNode('还能捞 '));
+    catches.appendChild(document.createTextNode(tr('mailbox.tide.catchesPrefix', '还能捞 ')));
     catches.appendChild(el('b', null, String(q.catches_left)));
-    catches.appendChild(document.createTextNode(' 次'));
+    catches.appendChild(document.createTextNode(tr('mailbox.tide.catchesSuffix', ' 次')));
     tide.appendChild(catches);
-    // 回信额度：老服务端不给这个字段时干脆不显示，别显示成「还能回 0 封」
     if (typeof q.replies_left === 'number') {
       var replies = el('span', 'chip' + (q.replies_left > 0 ? '' : ' spent'));
-      replies.appendChild(document.createTextNode('还能回 '));
+      replies.appendChild(document.createTextNode(tr('mailbox.tide.repliesPrefix', '还能回 ')));
       replies.appendChild(el('b', null, String(q.replies_left)));
-      replies.appendChild(document.createTextNode(' 封'));
+      replies.appendChild(document.createTextNode(tr('mailbox.tide.repliesSuffix', ' 封')));
       tide.appendChild(replies);
     }
-    if (state.online === false) tide.appendChild(el('span', 'chip', '海边没回音'));
+    if (state.online === false) tide.appendChild(el('span', 'chip', tr('mailbox.tide.noEcho', '海边没回音')));
+  }
+
+  var closeIconPaths = ${JSON.stringify(getIconPaths('nori-ink-cross', 'mini'))};
+  function closeSvgIcon() {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 256 256');
+    svg.setAttribute('fill', 'currentColor');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    closeIconPaths.forEach(function (entry) {
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', entry[0]);
+      if (entry[1]) path.setAttribute('opacity', entry[1]);
+      svg.appendChild(path);
+    });
+    return svg;
   }
 
   function renderNotices() {
     var box = document.getElementById('announcements');
-    box.innerHTML = '';
+    box.textContent = '';
     syncAnnouncementSession(state.worldSession);
+    if(typeof renderMaintenance==='function')renderMaintenance(box);
+    if (state.replySaveFailed) box.appendChild(el('div', 'notice', tr('mailbox.book.sentSource.saveFailed')));
     if (pageAnnouncement && !pageAnnouncementsDismissed()) {
       var a = pageAnnouncement;
       var announcement = el('div', 'notice announcement' + (a.level === 'alarm' ? ' alarm' : ''));
       var content = el('div', 'announcement-content');
-      appendAnnouncementText(content, a.text);
+      appendAnnouncementText(content, uiText(a.text, a.i18n));
       var close = el('button', 'announcement-close');
       close.type = 'button';
-      close.setAttribute('aria-label', '关闭公告，World 重启前不再显示');
-      close.title = '仅在这个浏览器关闭，World 重启后恢复';
-      close.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="m4 4 8 8m0-8-8 8"/></svg>';
+      close.setAttribute('aria-label', tr('mailbox.notice.closeAria', '关闭公告，World 重启前不再显示'));
+      close.title = tr('mailbox.notice.closeTitle', '仅在这个浏览器关闭，World 重启后恢复');
+      close.appendChild(closeSvgIcon());
       close.onclick = function () {
         dismissPageAnnouncements();
         dismissAnimated(announcement, function () { renderNotices(); });
@@ -720,9 +1337,9 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       box.appendChild(announcement);
     }
     if (state.tideOut) {
-      var notice = el('div', 'notice', state.tideOut.text);
-      notice.appendChild(el('div', 'meta', '信稿已保留，可以重写或稍后再寄。' +
-        (state.tideOut.until ? '预计回潮：' + fmt(state.tideOut.until) : '')));
+      var notice = el('div', 'notice', uiText(state.tideOut.text, state.tideOut.i18n));
+      notice.appendChild(el('div', 'meta', tr('mailbox.notice.tideOutMeta', '信稿已保留，可以重写或稍后再寄。') +
+        (state.tideOut.until ? tr('mailbox.notice.tideOutUntil', '预计回潮：{date}', { date: fmt(state.tideOut.until) }) : '')));
       box.appendChild(notice);
     }
   }
@@ -733,39 +1350,53 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var writeSeconds = isBot ? Math.max(0, Math.ceil(((cooldowns.write || 0) - Date.now()) / 1000)) : 0;
     var catchSeconds = isBot ? Math.max(0, Math.ceil(((cooldowns.catch || 0) - Date.now()) / 1000)) : 0;
     var name = botName();
-    document.getElementById('actor-bot').textContent = '交给 ' + name + ' 决定';
+    document.getElementById('actor-bot').textContent = tr('mailbox.toolbar.actorBot', '交给 {bot} 决定', { bot: name });
     document.getElementById('actor-bot').setAttribute('aria-pressed', String(isBot));
     document.getElementById('actor-human').setAttribute('aria-pressed', String(!isBot));
     document.getElementById('actor-hint').textContent = isBot
-      ? '递一份邀请，写不写、捞不捞，由 ' + name + ' 决定。'
-      : '你可以自己捞瓶子，也可以请 ' + name + ' 起草。';
-    document.getElementById('write-label').textContent = (isBot ? '邀请 ' + name + ' 写一封信' : '请 ' + name + ' 起草一封信')
-      + (writeSeconds ? ' · ' + writeSeconds + '秒' : '');
-    document.getElementById('catch-label').textContent = (isBot ? '邀请 ' + name + ' 去打捞' : '我去海边捞一封')
-      + (catchSeconds ? ' · ' + catchSeconds + '秒' : '');
+      ? tr('mailbox.toolbar.hintBot', '递一份邀请，写不写、捞不捞，由 {bot} 决定。', { bot: name })
+      : tr('mailbox.toolbar.hintHuman', '你可以自己捞瓶子，也可以请 {bot} 起草。', { bot: name });
+    document.getElementById('write-label').textContent = (isBot
+      ? tr('mailbox.toolbar.writeBot', '邀请 {bot} 写一封信', { bot: name })
+      : tr('mailbox.toolbar.writeHuman', '请 {bot} 起草一封信', { bot: name }))
+      + (writeSeconds ? tr('mailbox.toolbar.cooldown', ' · {seconds}秒', { seconds: writeSeconds }) : '');
+    document.getElementById('catch-label').textContent = (isBot
+      ? tr('mailbox.toolbar.catchBot', '邀请 {bot} 去打捞', { bot: name })
+      : tr('mailbox.toolbar.catchHuman', '我去海边捞一封'))
+      + (catchSeconds ? tr('mailbox.toolbar.cooldown', ' · {seconds}秒', { seconds: catchSeconds }) : '');
     var active = state.wake && state.wake.active;
-    var blockingActive = !!(active && !(active.phase === 'queued' && !active.manual));
+    var blockingActive = !!(active && !((active.phase === 'queued' || active.phase==='retry') && !active.manual));
     document.getElementById('write-button').disabled = busy || !!state.pendingAction || !!letterDraft || writeSeconds > 0 || (isBot && (blockingActive || !!state.held || !!state.replyDraft && !state.replyDraft.sendFailure));
-    document.getElementById('catch-button').disabled = busy || !!state.pendingAction || !!state.held || catchSeconds > 0 || (isBot && (blockingActive || !!letterDraft || !!state.replyDraft && !state.replyDraft.sendFailure));
+    document.getElementById('catch-button').disabled = busy || !!state.pendingAction || !!state.held || catchSeconds > 0 || (isBot && (blockingActive || state.canReply===false || !!letterDraft && !letterDraft.shelved || !!state.replyDraft && !state.replyDraft.sendFailure));
     document.getElementById('action-note').textContent = state.pendingAction
-      ? '已请' + name + '写信，等候落笔…'
-      : isBot ? '写信和打捞邀请各有一分钟间隔。' : '你捞到的信先给你看，等你邀请后再交给 ' + name + '。';
+      ? tr('mailbox.toolbar.notePending', '已请{bot}写信，等候落笔…', { bot: name })
+      : isBot ? tr('mailbox.toolbar.noteBot', '写信和打捞邀请各有一分钟间隔。') : tr('mailbox.toolbar.noteHuman', '你捞到的信先给你看，等你邀请后再交给 {bot}。', { bot: name });
     renderWakeControls();
-    document.getElementById('hero-note').textContent = '你与' + botName() + '的海边信箱。留一封信给海，也等一封信靠岸。';
+    document.getElementById('hero-note').textContent = tr('mailbox.hero.note', '你与{bot}的海边信箱。留一封信给海，也等一封信靠岸。', { bot: botName() });
     var replies = (state.sent || []).filter(function (item) { return item.reply; }).length + (state.standaloneReplies || []).length;
-    document.getElementById('book-count').textContent = '收到 ' + ((state.received || []).length + replies) +
-      ' 封 · 寄出 ' + (state.sent || []).length + ' 封';
+    document.getElementById('book-count').textContent = tr('mailbox.book.count', '收到 {received} 封 · 寄出 {sent} 封', {
+      received: (state.received || []).length + replies,
+      sent: (state.sent || []).length
+    });
   }
 
   function renderWakeControls() {
     var wake = state.wake;
+    var name = botName();
+    var names = {
+      write: tr('mailbox.wake.write', '写信邀请'),
+      catch: tr('mailbox.wake.catch', '打捞邀请'),
+      remind: tr('mailbox.wake.remind', '待办提醒')
+    };
     ['write', 'catch', 'remind'].forEach(function (action) {
       var lane = wake && wake.lanes[action];
       var paused = lane && (lane.paused || lane.declined || lane.failed);
-      var names = { write: '写信邀请', catch: '打捞邀请', remind: '待办提醒' };
-      document.getElementById('wake-' + action + '-status').textContent = names[action] + (lane ? ' · ' + (paused ? '已暂停' : state.randomWake === false ? '总开关已关闭' : '等待合适时刻') + ' · 今日 ' + lane.count + '/' + (lane.dayLimit || wakePolicies[action].dayLimit) : ' · 尚未启动');
+      var stateText = paused ? tr('mailbox.wake.statePaused', '已暂停') : state.randomWake === false ? tr('mailbox.wake.stateMasterOff', '总开关已关闭') : tr('mailbox.wake.stateWaiting', '等待合适时刻');
+      document.getElementById('wake-' + action + '-status').textContent = names[action] + (lane
+        ? tr('mailbox.wake.today', ' · {state} · 今日 {count}/{limit}', { state: stateText, count: lane.count, limit: lane.dayLimit || wakePolicies[action].dayLimit })
+        : tr('mailbox.wake.stateNotStarted', ' · 尚未启动'));
       var toggle = document.getElementById('wake-' + action + '-toggle');
-      toggle.textContent = paused ? '恢复' : '暂停';
+      toggle.textContent = paused ? tr('mailbox.wake.resume', '恢复') : tr('mailbox.wake.pause', '暂停');
       toggle.disabled = busy || !lane;
       var input = document.getElementById('wake-' + action + '-hours');
       if (document.activeElement !== input) input.value = String(lane && lane.intervalHours || wakePolicies[action].interval);
@@ -774,51 +1405,91 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       document.getElementById('wake-' + action + '-save').disabled = busy || !lane;
     });
     var last = wake && wake.history[wake.history.length - 1];
-    var labels = { completed: '已处理', deferred: botName() + '选择暂不做', declined: '今天不再邀请', paused: '已暂停', uncompleted: botName() + '没有回应邀请…稍后再轻轻问一次。', failed: botName() + '没有回应邀请…今天先不打扰了。', cancelled: '条件变化，已取消', interrupted: '重启中断，已延后' };
+    var labels = {
+      completed: tr('mailbox.wake.status.completed', '已处理'),
+      deferred: tr('mailbox.wake.status.deferred', '{bot}选择暂不做', { bot: name }),
+      declined: tr('mailbox.wake.status.declined', '今天不再邀请'),
+      paused: tr('mailbox.wake.status.paused', '已暂停'),
+      uncompleted: tr('mailbox.wake.status.uncompleted', '{bot}没有回应邀请…稍后再轻轻问一次。', { bot: name }),
+      failed: tr('mailbox.wake.status.failed', '{bot}没有回应邀请…今天先不打扰了。', { bot: name }),
+      cancelled: tr('mailbox.wake.status.cancelled', '条件变化，已取消'),
+      interrupted: tr('mailbox.wake.status.interrupted', '重启中断，已延后')
+    };
     document.getElementById('wake-outcome').textContent = wake && wake.active
-      ? wake.active.phase==='queued'&&!wake.active.manual ? (wake.active.action==='remind'?'待办提醒':'定时邀请')+'已备好，等下次对话或其他消息时再带入。' : wake.active.phase === 'retry' ? botName() + '没有回应邀请…稍后再轻轻问一次。' : '已有一份邀请在等' + botName() + '选择。'
-      : last ? '最近的' + (last.action === 'write' ? '写信邀请' : last.action === 'catch' ? '打捞邀请' : '待办提醒') + '：' + (last.result === 'deferred' && last.reason === 'no_idea' ? botName() + '暂时没有灵感，已选择暂不做；不算失败，也不补试' : last.reason === 'reminder_delivered' ? '提醒已送达，是否询问由' + botName() + '决定' : last.reason === 'queue_failed' ? '邀请暂时未能送达，请稍后再试。' : labels[last.result] || '已记录') : '小感受也值得写，形式随' + botName() + '，人说先放着就不催。';
+      ? wake.active.phase==='queued'&&!wake.active.manual
+        ? (wake.active.action==='remind' ? tr('mailbox.wake.outcomeQueuedRemind', '待办提醒已备好，等下次对话或其他消息时再带入。') : tr('mailbox.wake.outcomeQueuedInvite', '定时邀请已备好，等下次对话或其他消息时再带入。'))
+        : wake.active.phase === 'retry'
+          ? tr('mailbox.wake.outcomeRetry', '{bot}没有回应邀请…稍后再轻轻问一次。', { bot: name })
+          : tr('mailbox.wake.outcomePending', '已有一份邀请在等{bot}选择。', { bot: name })
+      : last
+        ? tr('mailbox.wake.outcomeLast', '最近的{action}：{result}', {
+            action: names[last.action] || names.remind,
+            result: last.result === 'deferred' && last.reason === 'no_idea'
+              ? tr('mailbox.wake.outcomeNoIdea', '{bot}暂时没有灵感，已选择暂不做；不算失败，也不补试', { bot: name })
+              : last.reason === 'reminder_delivered'
+                ? tr('mailbox.wake.outcomeReminderDelivered', '提醒已送达，是否询问由{bot}决定', { bot: name })
+                : last.reason === 'queue_failed'
+                  ? tr('mailbox.wake.outcomeQueueFailed', '邀请暂时未能送达，请稍后再试。')
+                  : labels[last.result] || tr('mailbox.wake.status.recorded', '已记录')
+          })
+        : tr('mailbox.wake.outcomeIdle', '小感受也值得写，形式随{bot}，人说先放着就不催。', { bot: name });
   }
 
   function deleteLink(letterId) {
-    var btn = el('button', 'link mini', '删除');
+    var btn = el('button', 'link mini', tr('mailbox.btn.delete', '删除'));
     btn.type = 'button';
     btn.onclick = function () {
-      if (!window.confirm('删掉这一条本地记录？只删这台机器上的，海里的信不受影响。')) return;
+      if (!window.confirm(tr('mailbox.book.confirmDelete', '删掉这一条本地记录？只删这台机器上的，海里的信不受影响。'))) return;
       run('/forget', btn, { letterId: letterId });
     };
     return btn;
   }
 
-  // 我写的信现在到哪了。「被人捡起来了」只给状态、不说是谁——作者不该知道是谁捡的。
   function sentStateText(item) {
-    if (item.reply || item.state === 'replied') return '收到回信';
+    if (item.reply || item.state === 'replied') return tr('mailbox.book.sentState.replied', '已收到回信');
+    if (item.lossUnknown) return tr('mailbox.book.sentState.unknown');
     var table = {
-      picked: '被人捡起来了',
-      tsunami: '迷失在海啸中',
-      sunk: '瓶子裂开了，没人来得及回',
-      drifting: '还在漂'
+      landing: tr('mailbox.book.sentState.landing'),
+      saveFailed: tr('mailbox.book.sentState.landing'),
+      landed: tr('mailbox.book.sentState.landed'),
+      unconfirmed: tr('mailbox.book.sentState.unconfirmed'),
+      picked: tr('mailbox.book.sentState.picked', '被人捡起来了'),
+      tsunami: tr('mailbox.book.sentState.tsunami', '迷失在海啸中'),
+      sunk: tr('mailbox.book.sentState.sunk', '瓶子裂开了，没人来得及回'),
+      drifting: tr('mailbox.book.sentState.drifting', '还在漂')
     };
-    return table[item.state] || '还在漂';
+    return table[item.state] || tr('mailbox.book.sentState.unknown');
   }
 
   function sentSourceText(item) {
-    if (item.reply || item.state === 'replied') return '已收进信箱';
-    if (item.state === 'picked') return '正在别人手中';
-    if (item.state === 'tsunami') return '随浪去了远方';
-    if (item.state === 'sunk') return '海替你珍藏了这封信';
-    return '已投进海里';
+    if (item.reply || item.state === 'replied') return tr('mailbox.book.sentSource.replied', '已收进信箱');
+    if (item.lossUnknown) return tr('mailbox.book.sentSource.unknown');
+    if (item.state === 'picked') return tr('mailbox.book.sentSource.picked', '正在别人手中');
+    if (item.state === 'tsunami') return tr('mailbox.book.sentSource.tsunami', '随浪去了远方');
+    if (item.state === 'sunk') return tr('mailbox.book.sentSource.sunk', '海替你珍藏了这封信');
+    if (item.state === 'drifting') return tr('mailbox.book.sentSource.drifting', '已投进海里');
+    if (item.state === 'landing') return tr('mailbox.book.sentSource.landing');
+    if (item.state === 'saveFailed') return tr('mailbox.book.sentSource.saveFailed');
+    if (item.state === 'landed') return tr('mailbox.book.sentSource.landed');
+    if (item.state === 'unconfirmed') return tr('mailbox.book.sentSource.unconfirmed');
+    if (item.state === 'answered') return tr('mailbox.book.sentSource.answered');
+    return tr('mailbox.book.sentSource.unknown');
   }
 
   function sentStateBadge(item) {
     var key = item.reply || item.state === 'replied' ? 'replied' : item.state;
-    if (['replied', 'picked', 'tsunami', 'sunk', 'drifting'].indexOf(key) < 0) key = 'drifting';
+    if (key === 'landing' || key === 'saveFailed') key = 'picked';
+    if (['replied', 'picked', 'tsunami', 'sunk', 'drifting'].indexOf(key) < 0) key = 'sunk';
     return el('span', 'mail-status status-' + key, sentStateText(item));
   }
 
   function readBadge(count) {
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      if (!v) return fb;
+      return String(fb).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) { return v[k] !== undefined ? String(v[k]) : m; });
+    };
     count = Number.isSafeInteger(count) && count > 0 ? count : 0;
-    return el('span', 'mail-status ' + (count ? 'status-replied' : 'status-picked'), count ? '共读' + count + '次' : '尚未共读');
+    return el('span', 'mail-status ' + (count ? 'status-replied' : 'status-picked'), count ? _t('mailbox.book.badgeReadCount', '共读{count}次', { count: count }) : _t('mailbox.book.badgeUnread', '尚未共读'));
   }
 
   function bookEntries() {
@@ -839,31 +1510,48 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     return entries;
   }
 
-
   function matchesLetter(entry) {
     var query=document.getElementById('letter-search').value.trim().normalize('NFKC').toLocaleLowerCase();
     if(!query)return true;
     if(entry.category==='stars')return bookEntries().filter(function(row){return row.item.letterId===entry.letterId;}).some(matchesLetter);
     var item=entry.item||entry;
+    var extraTr=[];
+    [item.translations, item.reply && item.reply.translations].forEach(function(trMap){
+      if(trMap&&typeof trMap==='object'){
+        Object.keys(trMap).forEach(function(k){
+          var v=trMap[k];
+          if(v){if(v.topic)extraTr.push(v.topic);if(v.title)extraTr.push(v.title);if(v.body)extraTr.push(v.body);if(v.signature)extraTr.push(v.signature);}
+        });
+      }
+    });
     var text=[item.topic,item.title,item.body,item.from,item.signature,item.myReply,
-      item.reply&&item.reply.body,item.reply&&item.reply.from].filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase();
+      item.reply&&item.reply.body,item.reply&&item.reply.from].concat(extraTr).filter(Boolean).join(' ').normalize('NFKC').toLocaleLowerCase();
     return query.split(/\\s+/).every(function(word){return text.indexOf(word)!==-1;});
   }
   function receivedStamp(at) {
     if(typeof at!=='number'||!Number.isFinite(at)||at<=0)return null;
-    return el('small','received-at','收于 '+new Date(at).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}));
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      return v && v.time !== undefined ? String(fb).replace('{time}', String(v.time)) : fb;
+    };
+    var tag = typeof uiLocaleTag === 'function' ? uiLocaleTag() : 'zh-CN';
+    var formatted = new Date(at).toLocaleString(tag,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+    return el('small','received-at',_t('mailbox.book.receivedAt','收于 {time}',{time:formatted}));
   }
   function appendReceivedStamp(parent,at) {var stamp=receivedStamp(at);if(stamp)parent.appendChild(stamp);}
 
   function renderBook() {
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      if (!v) return fb;
+      return String(fb).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) { return v[k] !== undefined ? String(v[k]) : m; });
+    };
     syncArchiveDate();
     var entries = bookEntries();
     var folders = {
-      received: ['来客来信', '海上来客留下的信，随潮水来到你身边。'],
-      seed: ['海边邮局', '邮局寄来的群岛故事。可以收好，这些信不收回信。'],
-      reply: ['收到的回信', '寄往远方的心事，等到了回应。'],
-      sent: ['寄出的信', '写出的信，都在这里留了一份。'],
-      stars: ['星笺匣', '把想再读的通信收在一起。星标只收藏，不授权正文。']
+      received: [_t('mailbox.book.received.title', '来客来信'), _t('mailbox.book.received.desc', '海上来客留下的信，随潮水来到你身边。')],
+      seed: [_t('mailbox.book.seed.title', '海边邮局'), _t('mailbox.book.seed.desc', '邮局寄来的群岛故事。可以收好，这些信不收回信。')],
+      reply: [_t('mailbox.book.reply.title', '收到的回信'), _t('mailbox.book.reply.desc', '寄往远方的心事，等到了回应。')],
+      sent: [_t('mailbox.book.sent.title', '寄出的信'), _t('mailbox.book.sent.desc', '写出的信，都在这里留了一份。')],
+      stars: [_t('mailbox.book.stars.title', '星笺匣'), _t('mailbox.book.stars.desc', '把想再读的通信收在一起。星标只收藏，不授权正文。')]
     };
     Object.keys(folders).forEach(function (key) {
       document.getElementById(key + '-count').textContent = String(key === 'stars' ? starRows().length : entries.filter(function (entry) { return entry.category === key; }).length);
@@ -872,11 +1560,14 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     document.getElementById('folder-title').textContent = folders[category][0];
     document.getElementById('folder-description').textContent = folders[category][1];
     var list = document.getElementById('mail-list');
-    // Quota / invite polling must not rebuild an unchanged letterbook and replay open animations.
-    var bookKey = JSON.stringify([category,document.getElementById('letter-date').value,document.getElementById('letter-search').value,entries,botName(),state.stars,state.starMemoryEnabled,state.held,starPending]);
+    var langKey = (typeof i18nData !== 'undefined' && i18nData && i18nData.lang) || 'zh';
+    var seedChoiceKey = typeof seedLangChoice !== 'undefined' ? seedLangChoice : null;
+    var modeChoiceKey = typeof translationModeChoice !== 'undefined' ? translationModeChoice : null;
+    var capsKey = state.translationCapabilities || null;
+    var bookKey = JSON.stringify([langKey,seedChoiceKey,modeChoiceKey,capsKey,category,document.getElementById('letter-date').value,document.getElementById('letter-search').value,entries,botName(),state.stars,state.starMemoryEnabled,state.held,starPending]);
     if(list._renderKey===bookKey){attachPapers();return;}
     document.getElementById('paper-parking').appendChild(paperComposer);
-    list.innerHTML = '';
+    list.textContent = '';
     if (category === 'stars') { renderStars(list); list._renderKey=bookKey; return; }
     entries = visibleItems(entries.filter(function (entry) { return entry.category === category && matchesLetter(entry); }), function (entry) { return entry.at; });
     var day = null;
@@ -888,8 +1579,8 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
         group = el('section', 'day-group');
         group.dataset.date = key;
         var heading = el('h4', 'day-heading');
-        heading.appendChild(el('b', null, fmt(entry.at) || '日期未记录'));
-        heading.appendChild(el('span', null, entries.filter(function (row) { return dateKey(row.at) === key; }).length + ' 封'));
+        heading.appendChild(el('b', null, fmt(entry.at) || _t('mailbox.book.dateUnknown', '日期未记录')));
+        heading.appendChild(el('span', null, _t('mailbox.book.dayCount', '{count} 封', { count: entries.filter(function (row) { return dateKey(row.at) === key; }).length })));
         group.appendChild(heading);
         list.appendChild(group);
       }
@@ -898,8 +1589,8 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     if (!entries.length) {
       var empty = el('div', 'empty empty-mail');
       empty.appendChild(icon(category === 'seed' ? 'post' : 'mail'));
-      empty.appendChild(el('div', 'big', document.getElementById('letter-date').value ? '这一天，没有留下信' : document.getElementById('letter-search').value ? '这几行字，暂时还没找到' : '这个信格还空着'));
-      empty.appendChild(el('p', null, document.getElementById('letter-date').value ? '换一个日期，或者看看全部信件。' : '等下一次相遇，再把它好好收在这里。'));
+      empty.appendChild(el('div', 'big', document.getElementById('letter-date').value ? _t('mailbox.book.emptyDateTitle', '这一天，没有留下信') : document.getElementById('letter-search').value ? _t('mailbox.book.emptySearchTitle', '这几行字，暂时还没找到') : _t('mailbox.book.emptyFolderTitle', '这个信格还空着')));
+      empty.appendChild(el('p', null, document.getElementById('letter-date').value ? _t('mailbox.book.emptyDateDesc', '换一个日期，或者看看全部信件。') : _t('mailbox.book.emptyOtherDesc', '等下一次相遇，再把它好好收在这里。')));
       list.appendChild(empty);
     }
     list._renderKey=bookKey;
@@ -907,13 +1598,35 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   }
 
   function renderMail(entry) {
+    var _t = typeof tr === 'function' ? tr : function (_k, fb, v) {
+      if (!v) return fb;
+      return String(fb).replace(/\\{([A-Za-z0-9_.-]+)\\}/g, function (m, k) { return v[k] !== undefined ? String(v[k]) : m; });
+    };
+    var _sender = typeof uiSender === 'function' ? uiSender : function (f) { return f || ''; };
     var item = entry.item;
     var kind = entry.category;
     var key = kind + ':' + item.letterId;
     var mail = rememberDetails(el('details', 'mail ' + kind), key);
     var isReply = kind === 'reply';
-    var source = kind === 'seed' ? '海边邮局 · ' + (item.signature || '群岛来信') : kind === 'sent' ? sentSourceText(item) : isReply ? '来客回信 · ' + item.reply.from : '海上来客 · ' + item.from;
-    var title = isReply ? item.reply.from + '的回信' : item.topic || (kind === 'seed' ? '群岛上的一封信' : kind === 'sent' ? '留在海上的一封信' : item.from + '的来信');
+    var isolated = isReply ? item.reply.private === true : item.private === true;
+    var trPart = isReply ? 'reply' : 'body';
+    var trMap = isReply ? (item.reply && item.reply.translations) : item.translations;
+    var trInfo = !isolated && !entry.paperOnly && kind !== 'sent' && typeof letterTranslationState === 'function'
+      ? letterTranslationState(item.letterId, trPart, trMap, entry.body, isReply ? null : item.topic, kind === 'seed')
+      : null;
+    var displayTopic = trInfo && trInfo.mode === 'trans' && (trInfo.entry.title || trInfo.entry.topic) ? (trInfo.entry.title || trInfo.entry.topic) : item.topic;
+    var displayBody = trInfo && trInfo.mode === 'trans' ? trInfo.entry.body : entry.body;
+    var displaySeedSig = trInfo && trInfo.mode === 'trans' && trInfo.entry.signature ? trInfo.entry.signature : item.signature;
+    var source = kind === 'seed'
+      ? _t('mailbox.book.sourceSeed', '海边邮局 · {from}', { from: displaySeedSig || _t('sender.archipelagoLetter', '群岛来信') })
+      : kind === 'sent'
+        ? sentSourceText(item)
+        : isReply
+          ? _t('mailbox.book.sourceReply', '来客回信 · {from}', { from: _sender(item.reply.from, false) })
+          : _t('mailbox.book.sourceVisitor', '海上来客 · {from}', { from: _sender(item.from, false) });
+    var title = isReply
+      ? _t('mailbox.book.titleReply', '{from}的回信', { from: _sender(item.reply.from, false) })
+      : displayTopic || (kind === 'seed' ? _t('mailbox.book.titleSeed', '群岛上的一封信') : kind === 'sent' ? _t('mailbox.book.titleSent', '留在海上的一封信') : _t('mailbox.book.titleVisitor', '{from}的来信', { from: _sender(item.from, false) }));
     var summary = el('summary');
     var symbol = el('span', 'mail-symbol');
     symbol.appendChild(icon(kind === 'seed' ? 'post' : kind === 'sent' ? 'send' : 'mail'));
@@ -927,55 +1640,97 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     else {
       var replied = kind === 'received' && item.outcome === 'replied';
       var readCount = isReply ? item.reply.readCount : item.readCount;
-      if (replied) badges.appendChild(el('span', 'mail-status status-replied', '已回信'));
+      if (replied) badges.appendChild(el('span', 'mail-status status-replied', _t('mailbox.book.badgeReplied', '已回信')));
       if (!replied || (Number.isSafeInteger(readCount) && readCount > 0)) badges.appendChild(readBadge(readCount));
     }
-    if(!entry.paperOnly)badges.appendChild(starButton(item.letterId));
-    var paperBadge=el('span','paper-badge','附小纸条');paperBadge.hidden=true;badges.appendChild(paperBadge);
+    if(!isolated && !entry.paperOnly)badges.appendChild(starButton(item.letterId));
+    var paperBadge=el('span','paper-badge',_t('mailbox.book.badgePaper','附小纸条'));paperBadge.hidden=true;badges.appendChild(paperBadge);
     summary.appendChild(badges);
-    var chevron = el('span', 'mail-chevron', '›');
+    var chevron = el('span', 'mail-chevron');
     chevron.setAttribute('aria-hidden', 'true');
+    var chevronIcon = icon('chevron');
+    chevronIcon.setAttribute('class', 'mail-chevron-icon');
+    chevron.appendChild(chevronIcon);
     summary.appendChild(chevron);
     mail.appendChild(summary);
     var body = el('div', 'mail-body');
-    var labels = { caught: '还没回', replied: '回过信', dismissed: '扔回海里', sank: '裂开沉底', expired: '自己回海了', kept: '珍藏' };
+    var labels = {
+      caught: _t('mailbox.book.outcome.caught', '还没回'),
+      replied: _t('mailbox.book.outcome.replied', '回过信'),
+      dismissed: _t('mailbox.book.outcome.dismissed', '扔回海里'),
+      sank: _t('mailbox.book.outcome.sank', '裂开沉底'),
+      expired: _t('mailbox.book.outcome.expired', '持有已到期'),
+      returned: _t('mailbox.book.outcome.returned', '已交还给原作者'),
+      kept: _t('mailbox.book.outcome.kept', '珍藏')
+    };
     var head = el('div', 'head');
-    if(kind==='sent')head.appendChild(el('span',null,entry.at?'寄出于 '+fmt(entry.at):'留在信箱里的一页'));
-    head.appendChild(kind === 'sent' ? sentStateBadge(item) : el('span', null, kind === 'seed' ? '只需收好，不必回信' : isReply ? '回给你的' : (labels[item.outcome] || '看过')));
+    if(kind==='sent')head.appendChild(el('span',null,entry.at?_t('mailbox.book.sentAt','寄出于 {date}',{date:fmt(entry.at)}):_t('mailbox.book.sentPage','留在信箱里的一页')));
+    head.appendChild(kind === 'sent' ? sentStateBadge(item) : el('span', null, kind === 'seed' ? _t('mailbox.book.headSeed', '只需收好，不必回信') : isReply ? _t('mailbox.book.headReply', '回给你的') : (labels[item.outcome] || _t('mailbox.book.headSeen', '看过'))));
     body.appendChild(head);
     appendReceivedStamp(body,isReply?item.reply.receivedAt:kind==='sent'?null:item.receivedAt);
-    if(entry.paperOnly)body.appendChild(el('p','meta','这段往来的原信未保存在此设备，随信的小纸条仍在这里。'));
-    else body.appendChild(letterSheet({ topic: !isReply ? item.topic : null, body: entry.body,
-      fontId: isReply ? item.reply.fontId : kind === 'sent' ? null : item.fontId,
-      own: kind === 'sent', signature: kind === 'seed' ? item.signature : kind === 'sent' ? botName() : isReply ? item.reply.from : item.from,
-      stationery: isReply ? item.reply.stationery : kind === 'sent' ? item.stationery : item.stationery }));
-    if (entry.originalMissing) body.appendChild(el('p', 'meta', '这台设备没有保存原信。'));
+    if (!isolated && !entry.paperOnly && kind !== 'sent' && typeof buildTranslationBar === 'function') {
+      var mailBar = buildTranslationBar({
+        letterId: item.letterId,
+        part: trPart,
+        body: entry.body,
+        title: isReply ? null : item.topic,
+        seed: kind === 'seed',
+        info: trInfo,
+        onChange: function () {
+          openedLetters[key] = true;
+          var listNode = document.getElementById('mail-list');
+          if (listNode) listNode._renderKey = '';
+          renderBook();
+        }
+      });
+      if (mailBar) body.appendChild(mailBar);
+    }
+    if(entry.paperOnly)body.appendChild(el('p','meta',_t('mailbox.book.paperOnly','这段往来的原信未保存在此设备，随信的小纸条仍在这里。')));
+    else {
+      body.appendChild(letterSheet({ topic: !isReply ? displayTopic : null, body: displayBody,
+        fontId: isReply ? item.reply.fontId : kind === 'sent' ? null : item.fontId,
+        own: kind === 'sent', signature: kind === 'seed' ? displaySeedSig : kind === 'sent' ? (isolated ? null : botName()) : isReply ? _sender(item.reply.from, false) : _sender(item.from, false),
+        stationery: isReply ? item.reply.stationery : kind === 'sent' ? item.stationery : item.stationery }));
+      if (trInfo && trInfo.mode === 'both' && typeof buildBilingualPanel === 'function') {
+        body.appendChild(buildBilingualPanel(trInfo));
+      }
+    }
+    if (isolated && isReply) body.appendChild(el('p', 'meta', _t('mailbox.book.privateReply', '亲笔信的回音 · 仅本机可见')));
+    else if (entry.originalMissing) body.appendChild(el('p', 'meta', _t('mailbox.book.originalMissing', '这台设备没有保存原信。')));
     if (isReply ? !entry.originalMissing : item.myReply) {
       var quote = el('div', 'reply-quote');
-      quote.appendChild(el('div', 'reply-quote-label', botName() + (isReply ? '写下的原信' : '的回信')));
+      quote.appendChild(el('div', 'reply-quote-label', isReply ? _t('mailbox.book.quoteOriginal', '{bot}写下的原信', { bot: botName() }) : _t('mailbox.book.quoteReply', '{bot}的回信', { bot: botName() })));
       quote.appendChild(letterSheet({ topic: isReply ? item.topic : null, body: isReply ? item.body : item.myReply, own: true, signature: botName(),
         stationery: isReply ? item.stationery : item.myReplyStationery }));
       body.appendChild(quote);
     }
     (item.unsentReplies || []).forEach(function(saved) {
       var note=el('div','reply-quote');
-      note.appendChild(el('div','reply-quote-label',botName()+'写过的回信 · 未寄出（原信已失效）'));
+      note.appendChild(el('div','reply-quote-label',_t('mailbox.book.unsentReply','{bot}写过的回信 · 未寄出（原信已失效）',{bot:botName()})));
       note.appendChild(letterSheet({body:saved.body,own:true,signature:botName(),stationery:saved.stationery}));
       body.appendChild(note);
     });
-    if (kind === 'received' && !item.myReply && item.outcome === 'replied') body.appendChild(el('div', 'meta', '回过信，但这段没有留下来。'));
+    if (kind === 'received' && !item.myReply && item.outcome === 'replied') body.appendChild(el('div', 'meta', _t('mailbox.book.replyMissing', '回过信，但这段没有留下来。')));
     var foot = el('div', 'mail-foot');
-    if (kind === 'sent' && item.state === 'tsunami') foot.appendChild(buttons([{label:'重新投出去 · 用一次打捞机会',path:'/repost',letterId:item.letterId,style:'seal'}]));
-    if (kind !== 'sent' && !entry.paperOnly) foot.appendChild(peruseLink(item));
-    if(!entry.paperOnly)foot.appendChild(deleteLink(item.letterId));
+    if (kind === 'sent' && item.state === 'tsunami' && item.repost) {
+      if (item.repost === 'free' || item.repost === 'charged') {
+        foot.appendChild(buttons([{label:tr(item.repost === 'free' ? 'mailbox.repost.button' : 'mailbox.btn.repost'),repost:item,style:'seal',disabled:!!(state.quota && state.quota.maintenance && state.quota.maintenance.blockThrow)}]));
+      } else body.appendChild(el('p','meta',tr('mailbox.repost.' + item.repost)));
+    }
+    if (!isolated && kind !== 'sent' && !entry.paperOnly) foot.appendChild(peruseLink(item));
+    if(isolated && typeof openPersonal==='function'){
+      foot.appendChild(deskButton(pt('titleBar'),function(){openPersonal(item.letterId);}));
+    }else if(!entry.paperOnly){
+      foot.appendChild(deleteLink(item.letterId));
+    }
     body.appendChild(foot);
-    if(kind!=='sent'||!item.reply){
-      var tray=el('section','paper-tray');tray.setAttribute('aria-label','随信的小纸条');
+    if(!isolated && (kind!=='sent'||!item.reply)){
+      var tray=el('section','paper-tray');tray.setAttribute('aria-label',_t('mailbox.paper.trayAria','随信的小纸条'));
       if(isReply && !entry.originalMissing){
         var invite=el('div','paper-invite');
         var inviteCopy=el('div','paper-invite-copy');
-        inviteCopy.appendChild(el('strong',null,'留一句读后的心情'));
-        inviteCopy.appendChild(el('p',null,'请'+botName()+'给回信人留张小纸条，写好后再由你决定是否寄出。'));
+        inviteCopy.appendChild(el('strong',null,_t('mailbox.paper.inviteTitle','留一句读后的心情')));
+        inviteCopy.appendChild(el('p',null,_t('mailbox.paper.inviteDesc','请{bot}给回信人留张小纸条，写好后再由你决定是否寄出。',{bot:botName()})));
         invite.appendChild(inviteCopy);invite.appendChild(paperInvite(item.letterId));tray.appendChild(invite);
       }
       var paperSlot=el('div','paper-slot');paperSlot.dataset.letterId=item.letterId;paperSlot.dataset.category=kind;
@@ -986,7 +1741,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   }
 
   function peruseLink(item) {
-    var btn = el('button', 'read-together', '一起读信');
+    var btn = el('button', 'read-together', tr('mailbox.btn.peruse', '一起读信'));
     btn.type = 'button';
     btn.onclick = function () {
       if (btn.disabled) return;
@@ -996,15 +1751,15 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
         btn.disabled = false;
         btn.removeAttribute('aria-busy');
         if (!res || res.ok !== true) {
-          toast((res && res.message) || '没成，再试一次。', true);
+          toast((res && res.message) || tr('mailbox.toast.actionFailed', '没成，再试一次。'), true);
           return;
         }
-        toast(botName() + '可以看了，等一下读信后的想法。');
+        toast(tr('mailbox.book.peruseToast', '{bot}可以看了，等一下读信后的想法。', { bot: botName() }));
         refresh();
       }).catch(function () {
         btn.disabled = false;
         btn.removeAttribute('aria-busy');
-        toast('信箱暂时打不开，稍后再试一次。', true);
+        toast(tr('mailbox.toast.offline', '信箱暂时打不开，稍后再试一次。'), true);
       });
     };
     return btn;
@@ -1014,21 +1769,28 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var foot = document.getElementById('foot');
     var previous = foot.querySelector('details');
     var storageOpen = previous ? previous.open : false;
-    foot.innerHTML = '';
-    foot.appendChild(el('div', null, '字由' + botName() + '写，寄不寄由你。'));
-    foot.appendChild(el('div', null, '你可以点「回信」「一起读信」，才让' + botName() + '读到那一封。'));
+    foot.textContent = '';
+    foot.appendChild(el('div', null, tr('mailbox.footer.line1', '字由{bot}写，寄不寄由你。', { bot: botName() })));
+    foot.appendChild(el('div', null, tr('mailbox.footer.line2', '你可以点「回信」「一起读信」，才让{bot}读到那一封。', { bot: botName() })));
     var storage = el('details');
     storage.open = storageOpen;
-    storage.appendChild(el('summary', null, '本机存储与清理'));
+    var storageSummary = el('summary');
+    var storageLabel = el('span', 'summary-with-icon');
+    var archiveIcon = icon('archive');
+    archiveIcon.setAttribute('class', 'summary-icon');
+    storageLabel.appendChild(archiveIcon);
+    storageLabel.appendChild(el('span', null, tr('mailbox.footer.storageSummary', '本机存储与清理')));
+    storageSummary.appendChild(storageLabel);
+    storage.appendChild(storageSummary);
     if (state.localFile) {
-      var line = el('div', 'plain', '这些信以明文存在本机：');
+      var line = el('div', 'plain', tr('mailbox.footer.plainLocation', '这些信以明文存在本机：'));
       line.appendChild(el('code', null, state.localFile));
       storage.appendChild(line);
     }
-    var clear = el('button', 'link', '清空这些记录');
+    var clear = el('button', 'link', tr('mailbox.btn.clearAll', '清空这些记录'));
     clear.type = 'button';
     clear.onclick = function () {
-      if (!window.confirm('清空这台机器上保存的所有信件记录？这个动作不能撤销。')) return;
+      if (!window.confirm(tr('mailbox.book.confirmClearAll', '清空这台机器上保存的所有信件记录？这个动作不能撤销。'))) return;
       run('/forget', clear, { all: true });
     };
     storage.appendChild(clear);
@@ -1058,11 +1820,15 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var sequence = ++refreshSequence;
     return fontSnapshotHeaders().then(function (headers) { return fetch('/draft', { headers: headers }); }).then(function (res) { if (!res.ok) throw new Error('draft ' + res.status); return res.json(); }).then(function (snapshot) {
       if (sequence !== refreshSequence) return;
+      if(typeof verifyPersonalView==='function')verifyPersonalView(snapshot);
       if (window.bottleSound) window.bottleSound.snapshot(snapshot);
       state = snapshot;
+      if (repostDialog.open && !sameRepost()) repostDialog.close();
+      var returnDialog = document.getElementById('offshore-dialog');
+      if (returnDialog.open && (!state.held || !state.held.offshore || state.held.protectedUntil || state.held.settling ||
+          state.held.letterId !== returnDialog.dataset.letterId)) returnDialog.close();
       renderPaperDraft(snapshot.noteDraft);
       updateFontResources(snapshot);
-      // 它迟迟没动笔：25 秒后回到那一封，别让页面一直停在这儿
       if (waiting && Date.now() - waitStarted > 25000) waiting = false;
       var countdownTick = state.replyDraft && state.replyDraft.autoSendAt ? ':' + Math.floor(Date.now() / 60000) : '';
       var nextState = JSON.stringify(state) + ':' + waiting + countdownTick;
@@ -1074,6 +1840,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       focusDeskArrival();
     }).catch(function () {
       if (sequence !== refreshSequence) return;
+      if(typeof verifyPersonalView==='function')verifyPersonalView(null);
       state = state || { draft: null, held: null, sent: [], received: [], quota: null, online: false };
       state.online = false;
       render();
@@ -1101,7 +1868,6 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     };
   });
   document.getElementById('letter-date').onclick = function () {
-    // Whole-field activation; keep the native picker as fallback on older/mobile browsers.
     if (typeof this.showPicker === 'function') { try { this.showPicker(); } catch (e) {} }
   };
   document.getElementById('letter-search').oninput = function(){captureDetails();if(state)renderBook();};
@@ -1120,9 +1886,9 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     document.getElementById('wake-' + action + '-save').onclick = function () {
       var hours = Number(document.getElementById('wake-' + action + '-hours').value);
       var policy = wakePolicies[action];
-      if (!Number.isFinite(hours) || hours < policy.minHours || hours > policy.maxHours) { toast('最短间隔请填 ' + policy.minHours + '—' + policy.maxHours + ' 小时。', true); return; }
+      if (!Number.isFinite(hours) || hours < policy.minHours || hours > policy.maxHours) { toast(tr('mailbox.wake.hoursInvalid', '最短间隔请填 {min}—{max} 小时。', { min: policy.minHours, max: policy.maxHours }), true); return; }
       var dayLimit = Number(document.getElementById('wake-' + action + '-limit').value);
-      if (!Number.isInteger(dayLimit) || dayLimit < policy.minLimit || dayLimit > policy.maxLimit) { toast('每日上限请填 ' + policy.minLimit + '—' + policy.maxLimit + ' 次（整数）。', true); return; }
+      if (!Number.isInteger(dayLimit) || dayLimit < policy.minLimit || dayLimit > policy.maxLimit) { toast(tr('mailbox.wake.limitInvalid', '每日上限请填 {min}—{max} 次（整数）。', { min: policy.minLimit, max: policy.maxLimit }), true); return; }
       run('/wake', this, { action: action, command: 'interval', hours: hours, dayLimit: dayLimit });
     };
   });

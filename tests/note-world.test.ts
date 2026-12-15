@@ -19,7 +19,7 @@ it('author receives a reply, Coo drafts, human confirms to send A -> B',async()=
  const id=await correspondence(),page=h.world.pageDeps();
  expect((await page.note!(id)).ok).toBe(false);
  expect((await page.requestNote!(id,'remote')).ok).toBe(true);
- const event=host.last('bottle.note-request')!;expect(event.text).toContain('对方的回信。');expect(event.text).toContain('原信正文。');expect(event.text).not.toContain(id);
+ const event=host.last('bottle.note_request')!;expect(event.text).toContain('对方的回信。');expect(event.text).toContain('原信正文。');expect(event.text).not.toContain(id);
  expect(await callTool(h.world,'bottle_reply',{text:'不能改为回信'})).toContain('不能回');
  expect(await callTool(h.world,'bottle_note',{text:'谢谢你接住这阵海风。'})).toContain('草稿');
  expect(h.db.notes).toHaveLength(0);expect(page.snapshot().noteDraft?.body).toBe('谢谢你接住这阵海风。');
@@ -70,7 +70,7 @@ it('only Coo replaces a draft after a rewrite invitation; invalid output keeps t
  const first=page.snapshot().noteDraft!,quota=page.snapshot().quota!.catches_left;
  h.clock.t+=60_000;
  const result=await handlePage(page,'POST','/note/rewrite',{body:{letterId:id},surface:'remote'});
- expect(result.json).toMatchObject({ok:true});expect(host.last('bottle.note-request')!.text).toContain('重写一张纸条');
+ expect(result.json).toMatchObject({ok:true});expect(host.last('bottle.note_request')!.text).toContain('重写一张纸条');
  expect(page.snapshot()).toMatchObject({noteRewriting:true,noteDraft:first});
  expect((await page.note!(id)).ok).toBe(false);
  expect(await callTool(h.world,'bottle_note',{text:'海'.repeat(41)})).toContain('1—40');
@@ -110,7 +110,7 @@ it('sent papers persist under their correspondence after refresh, restart and se
  const quota=page.snapshot().quota!.catches_left;expect((await page.note!(id)).ok).toBe(true);expect(page.snapshot().quota!.catches_left).toBe(quota);
  h.clock.t+=10*365*24*3_600_000;await h.world.stop();host=new FakeHost();await h.world.start(host);
  expect(await page.notes!()).toMatchObject([{letterId:id,body,direction:'sent',delivery:'sent'}]);
- expect(host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(0);
+ expect(host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(0);
  expect((await page.readNote!(row.id)).ok).toBe(true);expect((await host.deliverDeferred(h.world))[0]!.text).toContain(body);h.world.onTurnEnded();
  await page.forget(id);expect(await page.notes!()).toEqual([]);expect(JSON.stringify(sqlRead((h.world as any).receivedNotes.file))).not.toContain(body);
 });
@@ -159,7 +159,7 @@ it('two independent World clients retain their own copy after recipient ACK dele
    expect(await h.world.pageDeps().notes!()).toMatchObject([{body,letterId:id,direction:'sent',delivery:'sent'}]);expect(await peer.world.pageDeps().notes!()).toMatchObject([{body,letterId:id,read:true}]);
    h.clock.t+=NOTE_TTL_MS+1;peer.clock.t=h.clock.t;await h.world.stop();await peer.world.stop();host=new FakeHost();peerHost=new FakeHost();await h.world.start(host);await peer.world.start(peerHost);
    expect(await h.world.pageDeps().notes!()).toMatchObject([{body,letterId:id,direction:'sent'}]);expect(await peer.world.pageDeps().notes!()).toMatchObject([{body,letterId:id,read:true}]);
-   expect(host.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(0);expect(peerHost.deferred.filter(e=>e.type==='bottle.note-arrived')).toHaveLength(0);
+   expect(host.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(0);expect(peerHost.deferred.filter(e=>e.type==='bottle.note_arrived')).toHaveLength(0);
    expect(JSON.stringify(sqlRead((h.world as any).receivedNotes.file))).toContain(body);expect(JSON.stringify(sqlRead((peer.world as any).receivedNotes.file))).toContain(body);
  }finally{await peer.stop();}
 });

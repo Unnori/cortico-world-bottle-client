@@ -101,19 +101,16 @@ describe('持久化的随机海边邀请', () => {
     expect(h.wake.snapshot().history.at(-1)).toMatchObject({ result: 'cancelled', reason: 'conditions_changed' });
     expect(h.wake.snapshot().lanes.write.count).toBe(0);
   });
-  it('只有已投递任务随一轮结束记作未完成；最多补试一次，沿用唯一 ID', () => {
+  it('自然略过不补试，保留剩余正常预算', () => {
     const h = setup(); const task = h.due();
     h.wake.turnEnded(); expect(h.wake.snapshot().active?.phase).toBe('queued');
     h.deliver(task.id); h.wake.turnEnded();
-    expect(h.wake.snapshot().active).toMatchObject({ id: task.id, phase: 'retry', attempts: 1 });
-    h.clock.t += 29 * 60_000; expect(h.wake.check(h.eligible, true)).toBeNull();
-    h.clock.t += 60_000;
-    expect(h.wake.check(h.eligible, true)?.id).toBe(task.id);
-    h.deliver(task.id); h.wake.turnEnded();
     expect(h.wake.snapshot().active).toBeNull();
-    expect(h.wake.snapshot().history.at(-1)).toMatchObject({ id: task.id, result: 'failed', attempts: 2 });
-    h.clock.t += 6 * HOUR;
+    expect(h.wake.snapshot().history.at(-1)).toMatchObject({ id:task.id,result:'uncompleted',attempts:1 });
+    h.clock.t+=HOUR;
     expect(h.wake.check(h.eligible, true)).toBeNull();
+    h.clock.t+=HOUR;
+    expect(h.wake.check(h.eligible,true)?.id).not.toBe(task.id);
   });
   it('超时也有失败记录，不会永远停在等待结果', () => {
     const h = setup(); const task = h.due(); h.deliver(task.id);
@@ -179,9 +176,16 @@ describe('持久化的随机海边邀请', () => {
     expect(h.wake.render(task.id, true)).toBe(false);
     expect(h.wake.check(h.eligible, true)).toBeNull();
   });
-  it('无法入队时暴露失败，当天不反复创建新任务', () => {
+  it('明确入队失败才补试一次，两次均计预算', () => {
     const h = setup(); const task = h.due(); h.wake.queueFailed(task.id);
     expect(h.wake.snapshot().history.at(-1)).toMatchObject({ result: 'failed', reason: 'queue_failed' });
+    expect(h.wake.snapshot().active).toMatchObject({id:task.id,phase:'retry',attempts:1});
+    h.clock.t+=HOUR/2-1;expect(h.wake.check(h.eligible,true)).toBeNull();
+    h.clock.t++;
+    expect(h.wake.check(h.eligible,true)?.id).toBe(task.id);
+    h.wake.queueFailed(task.id);
+    expect(h.wake.snapshot().lanes.write.count).toBe(2);
+    expect(h.wake.snapshot().active).toBeNull();
     h.clock.t += 3 * HOUR;
     expect(h.wake.check(h.eligible, true)).toBeNull();
   });
@@ -207,7 +211,7 @@ describe('新增提醒与手动邀请持久状态', () => {
     const h = setup(); const task = h.wake.invite('write', true)!;
     h.deliver(task.id); h.wake.turnEnded();
     expect(h.wake.snapshot().active).toBeNull();
-    expect(h.wake.snapshot().history.at(-1)?.result).toBe('failed');
+    expect(h.wake.snapshot().history.at(-1)?.result).toBe('uncompleted');
     expect(h.make().invite('write', true)).toBeNull();
     h.clock.t += 60_001;
     expect(h.make().invite('write', true)?.manual).toBe(true);
@@ -219,6 +223,58 @@ describe('新增提醒与手动邀请持久状态', () => {
     expect(h.wake.snapshot().active).toBeNull();
     expect(h.wake.snapshot().lanes.remind.count).toBe(1);
     expect(h.wake.snapshot().history.at(-1)?.reason).toBe('reminder_delivered');
+  });
+});
+
+describe('1.1.0 首次机会和逐件提醒',()=>{
+  it('只安排一次早邀，先捞撤销；未知史和自定义间隔不提前',()=>{
+    const eligible={write:false,catch:true},h=setup(),start=h.clock.t;
+    h.wake.check(eligible,true,{firstCatch:true});
+    expect(h.make().snapshot().lanes.catch.nextAt).toBe(start+HOUR/2);
+    h.clock.t+=HOUR/2;
+    const early=h.wake.check(eligible,true,{firstCatch:true})!;
+    h.wake.check(eligible,true,{firstCatch:false});
+    expect(h.wake.render(early.id,true)).toBe(false);
+    h.clock.t+=HOUR;
+    expect(h.make().check(eligible,true,{firstCatch:true})).toBeNull();
+    for(const known of [true,false]){
+      const k=setup();
+      if(known)k.wake.configure('catch',4);
+      k.wake.check(eligible,true,{firstCatch:known?true:undefined});
+      expect(k.wake.snapshot().lanes.catch.nextAt).toBe(start+(known?4:2)*HOUR);
+    }
+  });
+  it.each([2,2.01])('临时待办冻结 %s 小时，不累积到点任务',duration=>{
+    const h=setup();
+    h.wake.check(h.eligible,true);h.clock.t+=1.5*HOUR;
+    h.wake.check({write:false,catch:false},true,{freeze:{write:true}});
+    h.clock.t+=duration*HOUR;
+    const restored=h.make();
+    expect(restored.check(h.eligible,true)).toBeNull();
+    expect(restored.snapshot().lanes.write.nextAt).toBe(h.clock.t+(duration===2?.5:2)*HOUR);
+  });
+  it.each([0,1])('同一待办重启后仍逐级延时且当天最多三次，另一项预算独立：%s',roll=>{
+    const h=setup(()=>roll),eligible={write:false,catch:false,remind:true},items=['letter:one','held:two'];
+    let wake=h.wake;
+    wake.check(eligible,true,{items});
+    for(const hours of [.5+.5*roll,1+roll,3+roll]){
+      wake=h.make();
+      h.clock.t+=hours*HOUR-1;
+      expect(wake.check(eligible,true,{items})).toBeNull();
+      h.clock.t++;
+      const task=wake.check(eligible,true,{items})!;
+      expect(wake.render(task.id,true,items)).toBe(true);
+      wake.settled(task.id,'delivered');wake.turnEnded();
+    }
+    h.clock.t+=4*HOUR;expect(wake.check(eligible,true,{items})).toBeNull();
+    items[1]='held:next';
+    wake.check(eligible,true,{items});
+    wake.deferItem(items[1],false);
+    h.clock.t+=HOUR;expect(wake.check(eligible,true,{items})).toBeNull();
+    h.clock.t+=HOUR;const next=wake.check(eligible,true,{items})!;
+    wake.deferItem(items[1],true);
+    expect(wake.render(next.id,true,items)).toBe(false);
+    expect(h.make().snapshot().lanes.remind.count).toBe(3);
   });
 });
 

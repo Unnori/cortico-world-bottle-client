@@ -17,7 +17,7 @@ try{
  const eventSamples:Record<string,string>={};for(const action of ['write','catch','remind'])eventSamples[action]=Reflect.get(h.world,'wakeText').call(h.world,action);
  const toolResults:Record<string,ReturnType<typeof measure>>={doodleDirectory:measure(await callTool(h.world,'bottle_query_doodles')),emptyMailbox:measure(await callTool(h.world,'bottle_mailbox'))};
  const body='\u613f\u4f60\u4eca\u665a\u597d\u68a6\u3002';h.throwAs('audit-peer',body);await callTool(h.world,'bottle_catch');
- const event=(await host.deliverDeferred(h.world)).find(row=>row.type==='bottle.headless-reading');if(!event?.text)throw Error('Synthetic automatic-reading event missing');eventSamples.automaticReading=event.text;
+ const event=(await host.deliverDeferred(h.world)).find(row=>row.type==='bottle.headless_reading');if(!event?.text)throw Error('Synthetic automatic-reading event missing');eventSamples.automaticReading=event.text;
  h.world.onTurnEnded();await callTool(h.world,'bottle_reply',{text:'\u8c22\u8c22\u4f60\u7684\u4fe1\u3002'});
  toolResults.draftDirectory=measure(await callTool(h.world,'bottle_list_drafts'));
  const draft=Reflect.get(h.world,'store').draft;if(!draft)throw Error('Synthetic reply draft missing');toolResults.draftView=measure(await callTool(h.world,'bottle_view_draft',{draftId:draft.draftId}));

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,8 +78,9 @@ afterEach(async () => {
 describe('1.0.3 quick-jump buttons & page rendering', () => {
   it('renders feedback-wall and postscript quick-jump buttons in both footer and feedback dialog', () => {
     const html = pageHtml();
-    expect(WORLD_VERSION).toBe('1.0.3');
-    expect(html).toContain('V1.0.3');
+    const manifest=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+    expect(WORLD_VERSION).toBe(manifest.version);
+    expect(html).toContain(`V${manifest.version}`);
     expect(html).toContain(`id="shortcut-feedback-wall" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"`);
     expect(html).toContain(`id="shortcut-postscript" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"`);
     expect(html).toContain(`id="feedback-wall-link" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"`);
@@ -294,7 +295,7 @@ describe('1.0.3 WakeScheduler, World & WebUI fixes', () => {
 
     const replyTool = h.world.tools().find(t => t.name === 'bottle_reply')!;
     const mismatch = await replyTool.handler({ text: '写错目标的回信', letterId: 'other-id' }, {} as any);
-    expect(mismatch).toContain('回信目标与当前一起读的信不一致');
+    expect(mismatch).toEqual({ text: expect.stringContaining('回信目标与当前一起读的信不一致'), failed: true });
 
     const okReply = await replyTool.handler({ text: '认真写给你的新回信', letterId }, {} as any);
     expect(okReply).toContain('回信草稿已放进信箱');

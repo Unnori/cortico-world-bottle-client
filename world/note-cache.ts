@@ -2,7 +2,14 @@
 import { join, dirname } from 'node:path';
 import { NOTE_TTL_MS, type ReceivedNote } from '../shared/contract.ts';
 import { checkNote } from '../shared/text.ts';
-import { readLocalDocument, writeLocalDocument } from './local-db.ts';
+import {
+  deleteNoteTranslationsFrom,
+  deleteTranslationPartFrom,
+  localTransaction,
+  readLocalDocument,
+  writeDocumentTo,
+  writeLocalDocument,
+} from './local-db.ts';
 
 /** expiresAt describes server retention only; it never expires this local copy. */
 export interface LocalNote extends ReceivedNote { receivedAt?:number; readAt?: number; direction?: 'sent'; delivery?: 'pending' | 'sent' | 'unconfirmed'; imported?: true }
@@ -44,7 +51,7 @@ export class NoteCache {
   private valid(value:unknown,fromServer=false):ReceivedNote|null {
     if(!value||typeof value!=='object')return null;
     const n=value as Record<string,unknown>;
-    if(!this.id(n.id)||!this.id(n.letterId)||typeof n.from!=='string'||typeof n.body!=='string'||!checkNote(n.body).ok||typeof n.at!=='string'||typeof n.expiresAt!=='string')return null;
+    if(!this.id(n.id)||!this.id(n.letterId)||typeof n.from!=='string'||typeof n.body!=='string'||!checkNote(n.body,'weighted').ok||typeof n.at!=='string'||typeof n.expiresAt!=='string')return null;
     const at=Date.parse(n.at),expires=Date.parse(n.expiresAt);
     if(!Number.isFinite(at)||!Number.isFinite(expires)||(fromServer&&expires<=this.now())||expires<=at||expires>at+NOTE_TTL_MS)return null;
     return {id:n.id,letterId:n.letterId,from:n.from,body:n.body,at:n.at,expiresAt:n.expiresAt};
@@ -58,6 +65,11 @@ export class NoteCache {
   }
   outgoing(letterId:string):LocalNote|undefined {
     const note=this.records.get('sent:'+letterId);return note?.direction==='sent'?{...note}:undefined;
+  }
+  letterIds():Set<string> {
+    const ids=new Set<string>();
+    for(const note of this.records.values())ids.add(note.letterId);
+    return ids;
   }
   /** Restore history only. Never queue imported arrivals or resume an uncertain outgoing send. */
   importRecords(notes:LocalNote[]):number {
@@ -82,7 +94,13 @@ export class NoteCache {
   }
   discardPending(letterId:string):void {
     const note=this.outgoing(letterId);if(!note||note.delivery!=='pending')return;
-    this.records.delete(note.id);try{this.save();}catch(error){this.records.set(note.id,note);throw error;}
+    this.records.delete(note.id);
+    try{
+      localTransaction(dirname(this.file),db=>{
+        writeDocumentTo(db,'bottle-notes.json',{schemaVersion:1,notes:[...this.records.values()],forgotten:[...this.forgotten.values()]});
+        deleteTranslationPartFrom(db,letterId,`note:${note.id}`);
+      });
+    }catch(error){this.records.set(note.id,note);throw error;}
   }
   private writeRecord(note:LocalNote):void {
     const previous=this.records.get(note.id);this.records.set(note.id,note);
@@ -96,12 +114,19 @@ export class NoteCache {
     if(!note.readAt)note.readAt=this.now();
     try{this.save();}catch(error){if(previous===undefined)delete note.readAt;else note.readAt=previous;throw error;}
   }
-  forget(letterId?:string):void {
+  forget(letterId?:string,keep?:ReadonlySet<string>):void {
     const previousRecords=new Map(this.records),previousForgotten=new Map(this.forgotten);
-    for(const [id,note] of this.records){if(letterId&&note.letterId!==letterId)continue;
+    for(const [id,note] of this.records){if(letterId&&note.letterId!==letterId || keep?.has(note.letterId))continue;
       if(note.direction!=='sent')this.forgotten.set(id,{id,letterId:note.letterId,expiresAt:note.expiresAt});this.records.delete(id);
     }
-    try{this.prune();this.save();}catch(error){this.records=previousRecords;this.forgotten=previousForgotten;throw error;}
+    try{
+      for(const [id,note] of this.forgotten){if(Date.parse(note.expiresAt)<=this.now())this.forgotten.delete(id);}
+      localTransaction(dirname(this.file),db=>{
+        writeDocumentTo(db,'bottle-notes.json',{schemaVersion:1,notes:[...this.records.values()],forgotten:[...this.forgotten.values()]});
+        if(keep?.size)db.prepare("DELETE FROM local_translations WHERE part LIKE 'note:%' AND letter_id NOT IN (SELECT value FROM json_each(?))").run(JSON.stringify([...keep]));
+        else deleteNoteTranslationsFrom(db,letterId);
+      });
+    }catch(error){this.records=previousRecords;this.forgotten=previousForgotten;throw error;}
   }
   prune():void {
     let changed=false;

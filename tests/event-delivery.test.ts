@@ -31,18 +31,19 @@ it('sending a letter queues a receipt without waking, then a direct writing requ
   await vi.advanceTimersByTimeAsync(60000);
   expect(bus.pending()).toBe(1);expect(bus.pendingImmediate()).toBe(0);expect(bus.takeIfReady()).toBeNull();
   expect((await world.pageDeps().request('write','human')).ok).toBe(true);
-  expect(bus.takeIfReady()!.map(item=>item.event?.type)).toEqual(['bottle.sent','bottle.request']);
+  expect(bus.takeIfReady()!.map(item=>item.event?.type)).toEqual(['bottle.status','bottle.request']);
 });
 
 it('all passive status events stay queued even after a minute and ride the next explicit invitation',async()=>{
   const {world,bus}=await setup();
-  const types=['bottle.sent','bottle.dismissed','bottle.picked','bottle.post','bottle.tsunami'] as const;
-  for(const type of types)await Reflect.get(world,'pushInternal').call(world,type,'状态测试',{});
+  const kinds=['sent','dismissed','picked','tsunami'] as const;
+  for(const kind of kinds)await Reflect.get(world,'pushInternal').call(world,'bottle.status','状态测试',{kind});
+  await Reflect.get(world,'pushInternal').call(world,'bottle.post','状态测试',{});
   await vi.advanceTimersByTimeAsync(60000);
-  expect(bus.pending()).toBe(types.length);expect(bus.takeIfReady()).toBeNull();
+  expect(bus.pending()).toBe(kinds.length+1);expect(bus.takeIfReady()).toBeNull();
   expect((await world.pageDeps().request('write','bot')).ok).toBe(true);
   const batch=bus.takeIfReady()!;
-  expect(batch.slice(0,-1).map(item=>item.event?.type)).toEqual([...types]);
+  expect(batch.slice(0,-1).map(item=>item.event?.type)).toEqual(['bottle.status','bottle.status','bottle.status','bottle.status','bottle.post']);
   expect(batch.at(-1)?.deferred?.type).toBe('bottle.wake');
 });
 
@@ -72,7 +73,7 @@ it.each(['write','catch'] as const)('scheduled %s invitations wait without wakin
   expect(bus.pendingImmediate()).toBe(0);expect(bus.takeIfReady()).toBeNull();
   expect(world.pageDeps().snapshot().wake?.lanes[action].count).toBe(0);
   bus.push({event:{type:'fixture.conversation',origin:'external',source:'fixture',senderKey:'partner',text:'A new conversation about what just happened.',cursor:1,ts:new Date().toISOString()}},{trigger:'flush'});
-  const batch=bus.takeIfReady()!,task=batch.find(item=>item.deferred?.type==='bottle.scheduled-invitation')!;
+  const batch=bus.takeIfReady()!,task=batch.find(item=>item.deferred?.type==='bottle.scheduled_invitation')!;
   expect(task.deferred?.meta?.action).toBe(action);
   expect(batch.some(item=>item.event?.type==='fixture.conversation')).toBe(true);
   expect(await task.deferred!.render()).toContain(action==='write'?'今日已写':'今日可捞');
@@ -85,7 +86,7 @@ it('a manual catch invitation flushes and supersedes a queued scheduled writing 
   expect((await world.pageDeps().request('catch','bot')).ok).toBe(true);
   expect(host.deferred.at(-1)?.type).toBe('bottle.wake');expect(host.deferredOpts.at(-1)?.trigger).toBe('flush');
   const batch=bus.takeIfReady()!;
-  expect(await batch.find(item=>item.deferred?.type==='bottle.scheduled-invitation')!.deferred!.render()).toBeNull();
+  expect(await batch.find(item=>item.deferred?.type==='bottle.scheduled_invitation')!.deferred!.render()).toBeNull();
   expect(await batch.find(item=>item.deferred?.type==='bottle.wake')!.deferred!.render()).toContain('今日可捞');
   const wake=world.pageDeps().snapshot().wake!;expect(wake.active?.manual).toBe(true);expect(wake.lanes.write.count).toBe(0);expect(wake.lanes.catch.count).toBe(0);
 });
@@ -95,7 +96,7 @@ it('a direct writing request still flushes while a scheduled invitation is queue
   await Reflect.get(world,'checkWake').call(world);h!.clock.t+=2*3600000;await Reflect.get(world,'checkWake').call(world);
   expect((await world.pageDeps().request('write','human')).ok).toBe(true);
   const batch=bus.takeIfReady()!;expect(batch.some(item=>item.event?.type==='bottle.request')).toBe(true);
-  expect(await batch.find(item=>item.deferred?.type==='bottle.scheduled-invitation')!.deferred!.render()).toBeNull();
+  expect(await batch.find(item=>item.deferred?.type==='bottle.scheduled_invitation')!.deferred!.render()).toBeNull();
   expect(world.pageDeps().snapshot().wake?.lanes.write.count).toBe(0);
 });
 
@@ -104,18 +105,20 @@ it('a scheduled invitation rechecks pending work at delivery and drops stale tex
   await Reflect.get(world,'checkWake').call(world);h!.clock.t+=2*3600000;await Reflect.get(world,'checkWake').call(world);
   await callTool(world,'bottle_write',{text:'Already written while the invitation waited.'});
   bus.push({event:{type:'fixture.conversation',origin:'external',source:'fixture',senderKey:'partner',text:'Continue chatting.',cursor:1,ts:new Date().toISOString()}},{trigger:'flush'});
-  const task=bus.takeIfReady()!.find(item=>item.deferred?.type==='bottle.scheduled-invitation')!;
+  const task=bus.takeIfReady()!.find(item=>item.deferred?.type==='bottle.scheduled_invitation')!;
   expect(await task.deferred!.render()).toBeNull();expect(world.pageDeps().snapshot().wake?.lanes.write.count).toBe(0);
 });
 
 it('the human event catalog declares the actual three delivery classes',()=>{
   const events=BOTTLE.describe!.events;
   expect(events.filter(e=>e.trigger==='flush').map(e=>e.type)).toContain('bottle.wake');
-  expect(events.filter(e=>e.trigger==='debounce').map(e=>e.type)).toEqual(['bottle.mail','bottle.note-arrived']);
-  expect(events.find(e=>e.type==='bottle.star-memory')?.trigger).toBe('piggyback');
+  expect(events.filter(e=>e.trigger==='debounce').map(e=>e.type)).toEqual(['bottle.mail','bottle.note_arrived']);
+  expect(events.find(e=>e.type==='bottle.star_memory')?.trigger).toBe('piggyback');
   expect(events.find(e=>e.type==='bottle.reminder')?.trigger).toBe('piggyback');
-  expect(events.find(e=>e.type==='bottle.scheduled-invitation')?.trigger).toBe('piggyback');
-  expect(events.every(e=>typeof e.description==='string')).toBe(true);
+  expect(events.find(e=>e.type==='bottle.scheduled_invitation')?.trigger).toBe('piggyback');
+  expect(events.find(e=>e.type==='bottle.status')?.trigger).toBe('piggyback');
+  expect(events.every(e=>!e.type.includes('-'))).toBe(true);
+  expect(events.every(e=>typeof e.description==='object' && e.description!==null && typeof e.description.zh==='string' && typeof e.description.en==='string' && e.description.zh.length>0 && e.description.en.length>0)).toBe(true);
 });
 
 it('pending-work reminders do not wake the model and start their next interval only after settling delivery',async()=>{
@@ -129,7 +132,7 @@ it('pending-work reminders do not wake the model and start their next interval o
   expect(world.pageDeps().snapshot().wake?.lanes.remind.count).toBe(0);
   h!.clock.t+=3600000;await host.deliverDeferred(world);
   expect(world.pageDeps().snapshot().wake?.lanes.remind.count).toBe(1);
-  expect(world.pageDeps().snapshot().wake?.lanes.remind.nextAt).toBe(h!.clock.t+1800000);
+  expect(world.pageDeps().snapshot().wake?.lanes.remind.nextAt).toBe(h!.clock.t+3600000);
 });
 
 it('pickup wording calculates the age of the original throw at delayed rendering, not detection time',async()=>{
@@ -137,7 +140,7 @@ it('pickup wording calculates the age of the original throw at delayed rendering
   await callTool(world,'bottle_write',{text:'Synthetic bottle.'});await world.pageDeps().send('letter');
   const letter=world.pageDeps().snapshot().sent[0];
   Reflect.get(world,'absorbLetterStates').call(world,{heldByOthers:[letter.letterId]});
-  const event=host.deferred.find(e=>e.type==='bottle.picked')!;
+  const event=host.deferred.find(e=>e.type==='bottle.status' && e.meta?.kind==='picked')!;
   h!.clock.t+=3*3600000;
   const text=await event.render();expect(text).toContain('3小时前投出的瓶子');
   expect(text).toContain('拾起时刻未知');expect(text).not.toContain('3小时前被捡起');
