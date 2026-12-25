@@ -181,7 +181,7 @@ export function buildMailboxI18nBundle(
   const resolved = i18n.resolve(safeLang);
   const messages: Record<string, string> = {};
   for (const [key, val] of Object.entries(resolved)) {
-    if (MAILBOX_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+    if (key === 'panel.botName' || MAILBOX_PREFIXES.some((prefix) => key.startsWith(prefix))) {
       messages[key] = val;
     }
   }

@@ -90,7 +90,7 @@ export const extrasScript = String.raw`
         var outgoing=row.direction==='sent',pending=outgoing&&(row.delivery==='pending'||row.delivery==='unconfirmed');
         var trPart='note:'+row.id;
         var noteTrInfo=!outgoing&&typeof letterTranslationState==='function'?letterTranslationState(row.letterId,trPart,row.translations,row.body,null,false):null;
-        var noteTrSig=JSON.stringify([row.translations||null,noteTrInfo?noteTrInfo.mode:null]);
+        var noteTrSig=JSON.stringify([row.translations||null,noteTrInfo?noteTrInfo.mode:null,typeof botName==='function'?botName():'Coo',(typeof state!=='undefined'&&state&&state.translationCapabilities)||null]);
         var existing=paperRows.get(row.id);
         if(existing){
           if(existing.read===(row.read===true)&&existing.delivery===row.delivery&&existing.direction===row.direction&&existing.trSig===noteTrSig)return;

@@ -353,3 +353,93 @@ it('renders a reply without its original under received replies and lets it be f
   h.ctx.renderBook();
   expect(list.querySelector('.mail')).toBeNull();
 });
+
+it('renders the shared readBadge outside the reply sheet inside drawPersonalLetter', () => {
+  const script = pageHtml().match(/<script>([\s\S]*?)<\/script>/)![1];
+  const pane = new Node('div');
+  const labels: Record<string, string> = {
+    'personal.mine': '我的无题信',
+    'personal.reply': '私人回音',
+    'personal.original': '亲笔原信',
+    'personal.share': '请 {bot} 一起读或写纸条',
+    'personal.once': '只分享本轮勾选的内容。',
+    'personal.read': '仅共读一次',
+    'personal.note': '邀请写纸条',
+    'personal.translate': '翻译这封回音',
+    'personal.noTranslation': '当前渠道无法翻译。',
+    'personal.star': '仅收藏',
+    'personal.onlyOriginal': '只删原信，继续接收回音',
+    'mailbox.btn.delete': '删除',
+    'mailbox.book.badgeReadCount': '共读{count}次',
+    'mailbox.book.badgeUnread': '尚未共读',
+  };
+  const tr = (key: string, fallback = key, vars?: Record<string, string | number>) =>
+    (labels[key] ?? fallback).replace(/\{([A-Za-z0-9_.-]+)\}/g, (m, k) => vars?.[k] !== undefined ? String(vars[k]) : m);
+  const el = (tag: string, cls?: string | null, text?: string) => {
+    const node = new Node(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  };
+  const ctx: any = createContext({
+    personalPane: pane,
+    personalInfo: new Node('div'),
+    state: { translationCapabilities: {} },
+    i18nData: { lang: 'zh' },
+    window: { confirm: () => false },
+    el,
+    tr,
+    pt: (key: string, vars?: Record<string, string | number>) => tr('personal.' + key, key, vars),
+    botName: () => '小满',
+    sentStateText: () => '漂浮中',
+    personalIcon: () => new Node('svg'),
+    letterSheet: ({ body }: { body: string }) => el('div', 'letter-sheet', body),
+    privateCall: vi.fn(async () => ({ ok: true })),
+    loadPersonal: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+  });
+  new Script(script.slice(script.indexOf('  function readBadge('), script.indexOf('  function bookEntries('))).runInContext(ctx);
+  new Script(script.slice(script.indexOf('  function personalRow('), script.indexOf('  async function privateCall('))).runInContext(ctx);
+  new Script(script.slice(script.indexOf('  function personalSheet('), script.indexOf('  function initialDecorations('))).runInContext(ctx);
+  new Script(script.slice(script.indexOf('  function drawPersonalLetter('), script.indexOf('  function drawBackup('))).runInContext(ctx);
+
+  const original = { letterId: 'orig-1', topic: '海风', body: '亲笔正文', at: '2026-12-20T10:00:00Z' };
+  const reply = (readCount?: number) => ({ letterId: 'orig-1', from: '来客', body: '回音正文', at: '2026-12-21T10:00:00Z', ...(readCount === undefined ? {} : { readCount }) });
+  const render = (row: Record<string, unknown>) => {
+    pane.textContent = '';
+    ctx.drawPersonalLetter(row, { local: true }, true);
+    return pane.querySelector('details')!;
+  };
+
+  // Original only: no reply label or read badge.
+  const origOnly = render({ letterId: 'orig-1', original });
+  expect(origOnly.querySelector('.mail-status')).toBeNull();
+  expect(origOnly.querySelector('.personal-reply-label')).toBeNull();
+
+  // Original + unread reply: shows label + 尚未共读 outside .letter-sheet.
+  const unread = render({ letterId: 'orig-1', original, reply: reply(0) });
+  const unreadBadge = unread.querySelector('.mail-status')!;
+  expect(unreadBadge.textContent).toBe('尚未共读');
+  expect(unreadBadge.className).toContain('status-picked');
+  expect(unreadBadge.closest('.letter-sheet')).toBeNull();
+  expect(unread.querySelector('.personal-reply-label')?.textContent).toBe('私人回音');
+
+  // Original + read reply: shows 共读1次 outside .letter-sheet and right above the reply sheet.
+  const readOnce = render({ letterId: 'orig-1', original, reply: reply(1) });
+  const readBadgeNode = readOnce.querySelector('.mail-status')!;
+  expect(readBadgeNode.textContent).toBe('共读1次');
+  expect(readBadgeNode.className).toContain('status-replied');
+  expect(readBadgeNode.closest('.letter-sheet')).toBeNull();
+  const replyRow = readBadgeNode.parentElement!;
+  const sheets = readOnce.querySelectorAll('.letter-sheet');
+  expect(readOnce.children.indexOf(replyRow)).toBeGreaterThan(readOnce.children.indexOf(sheets[0]!));
+  expect(readOnce.children.indexOf(replyRow)).toBeLessThan(readOnce.children.indexOf(sheets[1]!));
+
+  // Reply only (original deleted): renders badge and respects English translations.
+  labels['mailbox.book.badgeReadCount'] = 'Read {count}×';
+  labels['mailbox.book.badgeUnread'] = 'Not read together';
+  const replyOnly = render({ letterId: 'rep-only', reply: reply(3) });
+  expect(replyOnly.querySelector('.mail-status')?.textContent).toBe('Read 3×');
+  expect(replyOnly.querySelector('.personal-reply-label')?.textContent).toBe('私人回音');
+  expect(replyOnly.querySelector('.mail-status')?.closest('.letter-sheet')).toBeNull();
+});

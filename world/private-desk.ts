@@ -16,7 +16,8 @@ export function composeParent(input:Record<string,unknown>,scope:string|undefine
 
 export function draftView(draft:LocalDraft) {
   const {draftId,revision,body,topic,stationery}=draft;
-  return {draftId,revision,body,topic,stationery,pending:!!(draft.deliveryPending||draft.deliveryReceipt)};
+  return {draftId,revision,body,topic,stationery,pending:!!(draft.deliveryPending||draft.deliveryReceipt),
+    ...(draft.deliveryReceipt?{confirmed:true as const}:{})};
 }
 
 interface Device {key:string;code:string;granted?:string}
@@ -75,6 +76,7 @@ function content(dir:string,store:LocalStore,scope:string) {
       for(const row of recordRows(db,kind)){
         if(!selected(row.letterId))continue;
         const {scope:_scope,...value}=row;
+        if(value.receivedAt===0)delete value.receivedAt;
         if(kind==='note' && value.delivery==='pending')value.delivery='unconfirmed';
         entries.push({kind:kind==='private-reply'?'reply':kind,value});
       }

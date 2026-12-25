@@ -677,4 +677,67 @@ describe.runIf(serverRoot)('real World → independent API → isolated SQLite r
     expect(JSON.stringify(sea.posts)).not.toContain(sea.original);
     expect(reload().received[0]).toMatchObject({body:sea.original,myReply:'跨仓回音',outcome:'replied'});
   });
+
+  it('auto-settles a timed-out ordinary non-offshore manual reply on sync once the 24h hold expires',async()=>{
+    const sea=await independentSea();
+    expect(await callTool(h.world,'bottle_read_letter',{letterId:'held'})).toContain(sea.original);
+    await callTool(h.world,'bottle_reply',{text:'普通信未送达回音'});
+    vi.spyOn(client(),'reply').mockRejectedValueOnce(new BottleError('network',0,'ECONNRESET'));
+    expect((await sea.page.send('reply')).ok).toBe(false);
+    // Simulate a 1.1.0 stuck record without replyKey.
+    withDatabase(h.dir,db=>db.exec("UPDATE local_documents SET json=json_remove(json,'$.replyKey') WHERE key='replyDraft'"));
+    store().load();
+    expect(store().draft).toMatchObject({deliveryPending:true,body:'普通信未送达回音'});
+    expect(store().draft?.replyKey).toBeUndefined();
+    h.clock.t=sea.deadline;
+    await sea.sync();
+    const saved=reload();
+    expect(saved.held).toBeNull();
+    expect(saved.draft?.deliveryPending).toBeUndefined();
+    expect(saved.draft?.sendFailure).toBe('expired');
+    expect(saved.received[0]).toMatchObject({outcome:'expired',unsentReplies:[{body:'普通信未送达回音'}]});
+  });
+
+  it.each(['still-held','own-receipt','competing-device','legacy-unkeyed'] as const)(
+    'reconciles a pending manual reply via /desk reconcile: %s',
+    async mode=>{
+      const lose=mode==='own-receipt'||mode==='legacy-unkeyed'?['/reply']:[];
+      const sea=await independentSea({loseOnce:lose});
+      await sea.manualOffshore();
+      if(mode==='still-held'||mode==='competing-device'){
+        vi.spyOn(client(),'reply').mockRejectedValueOnce(new BottleError('network',0,'ECONNRESET'));
+      }
+      expect((await sea.page.send('reply')).ok).toBe(false);
+      expect(reload().draft?.deliveryPending).toBe(true);
+      if(mode==='competing-device'){
+        expect(sea.otherDevice('/reply',{letterId:sea.id,body:'另一设备抢先回信'}).status).toBe(200);
+      }
+      if(mode==='legacy-unkeyed'){
+        withDatabase(h.dir,db=>db.exec("UPDATE local_documents SET json=json_remove(json,'$.replyKey') WHERE key='replyDraft'"));
+        store().load();
+        expect(store().draft?.replyKey).toBeUndefined();
+      }
+      const d=store().draft!;
+      const res=await sea.page.desk!({action:'reconcile',kind:'reply',draftId:d.draftId,revision:d.revision});
+      expect(res.ok).toBe(true);
+      if(mode==='still-held'){
+        expect(reload().draft?.deliveryPending).toBeUndefined();
+        expect(reload().held?.letterId).toBe(sea.id);
+        expect((await sea.page.send('reply')).ok).toBe(true);
+        expect(reload().held).toBeNull();
+        expect(reload().received[0]).toMatchObject({outcome:'replied',myReply:'跨仓回音'});
+      }else if(mode==='own-receipt'){
+        expect(reload().held).toBeNull();
+        expect(reload().draft).toBeNull();
+        expect(reload().received[0]).toMatchObject({outcome:'replied',myReply:'跨仓回音'});
+        expect(sea.replies).toHaveLength(1);
+      }else{
+        expect(reload().held).toBeNull();
+        expect(reload().draft?.deliveryPending).toBeUndefined();
+        expect(reload().draft?.sendFailure).toBe('expired');
+        expect(reload().received[0]).toMatchObject({outcome:'replied',unsentReplies:[{body:'跨仓回音'}]});
+        expect(reload().received[0].myReply).toBeUndefined();
+      }
+    },
+  );
 });

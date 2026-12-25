@@ -257,7 +257,7 @@ export interface PageDeps {
   /** 「一起读信」：把信册里某一封（别人写的）递进上下文，读完说点自己的想法。 */
   peruse(letterId: string): Promise<PageResult>;
   /** 把还没寄出去的草稿扔掉（「算了吧」）；不动手里那封信。 */
-  discard(kind?: 'letter' | 'reply', ref?: DraftRef): Promise<PageResult>;
+  discard(kind?: 'letter' | 'reply', ref?: DraftRef, surface?: Surface): Promise<PageResult>;
   open(surface: Surface, letterId?: string): Promise<PageResult>;
   read?(surface: Surface, letterId?: string): Promise<PageResult>;
   /** 不带 letterId 清空历史；带了就只删那一条。 */
@@ -317,6 +317,7 @@ export async function handlePage(
     catch{return {status:400,json:{ok:false}};}
   }
   if(method==='POST'&&(route==='/data/action'||route==='/data/device')){
+    if(opts.surface==='card')return {status:403,json:{ok:false}};
     if(!deps.dataAction)return {status:503,json:{ok:false,message:'请更新漂流瓶后使用数据管理。'}};
     const body = typeof opts.body === 'object' && opts.body !== null && !Array.isArray(opts.body)
       ? opts.body as Record<string, unknown>
@@ -324,7 +325,14 @@ export async function handlePage(
     try{
       const action=route==='/data/device'?'collectDevice':body?.method;
       if(typeof action!=='string')throw Error('请选择数据操作。');
-      return {status:200,json:await deps.dataAction(action,route==='/data/device'?body:body?.input)};
+      if(route==='/data/action'&&action!=='status'&&action!=='device')
+        return {status:403,json:{ok:false,message:'请在扩展面板的「数据迁移与备份」中执行此操作。'}};
+      const raw=await deps.dataAction(action,route==='/data/device'?body:body?.input);
+      if(route==='/data/action'&&action==='status'){
+        const devices=Array.isArray((raw as {devices?:unknown})?.devices)?(raw as {devices:string[]}).devices:[];
+        return {status:200,json:{devices}};
+      }
+      return {status:200,json:raw};
     }catch(e){return {status:400,json:{ok:false,message:e instanceof Error?e.message:'数据操作没有完成。'}};}
   }
   if (method === 'GET' && route.startsWith('/my-font/')) {
@@ -541,7 +549,7 @@ export async function handlePage(
       '/catch': () => deps.request('catch', actor, surface),
       '/send': () => ref ? deps.send(kind,ref) : deps.send(kind),
       '/rewrite': () => ref ? deps.rewrite(kind,surface,ref) : deps.rewrite(kind,surface),
-      '/discard': () => ref ? deps.discard(kind,ref) : deps.discard(kind),
+      '/discard': () => ref ? deps.discard(kind,ref,surface) : deps.discard(kind,undefined,surface),
       '/dismiss': () => heldId ? deps.dismiss(heldId) : deps.dismiss(),
       '/keep': () => heldId ? deps.keep(heldId) : deps.keep(),
       '/peruse': () => deps.peruse(letterIdOf(opts.body) ?? ''),
@@ -694,10 +702,13 @@ export async function startPageServer(
   const handler = pageHandler(deps, opts.log);
 
   let lastError: unknown = null;
-  for (let step = 0; step < 12; step++) {
-    const port = opts.port + step;
-    if (port === RESERVED_PORT) continue;
-
+  const candidates = opts.port === 0
+    ? [0]
+    : [
+        ...Array.from({ length: 12 }, (_, step) => opts.port + step).filter((p) => p <= 65535 && p !== RESERVED_PORT),
+        ...(opts.port >= 1024 ? [0] : []),
+      ];
+  for (const port of candidates) {
     const server: Server = createServer(handler);
     try {
       await new Promise<void>((resolve, reject) => {
@@ -708,8 +719,12 @@ export async function startPageServer(
           resolve();
         });
       });
-      server.unref();
       const actualPort=(server.address() as {port:number}).port;
+      if (actualPort === RESERVED_PORT) {
+        server.close();
+        continue;
+      }
+      server.unref();
       return {
         url: `http://${LOOPBACK}:${actualPort}/`,
         port:actualPort,
@@ -728,7 +743,8 @@ export async function startPageServer(
         // 没起来过的 server 关闭会抛；忽略
       }
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'EADDRINUSE') break;
+      // Windows Hyper-V / WSL WinNAT excluded port ranges reject loopback bind with EACCES instead of EADDRINUSE.
+      if (code !== 'EADDRINUSE' && !(port >= 1024 && code === 'EACCES')) break;
     }
   }
   throw new Error(`信箱页起不来：${lastError instanceof Error ? lastError.message : 'unknown'}`);

@@ -130,6 +130,7 @@ export function validateLegacyDocument(key:string,value:unknown):void {
     optional(d,'sendPolicy',n=>n==='manual'||n==='delayed',path);
     optional(d,'sendFailure',n=>n==='expired',path);
     optional(d,'autoSendKey',n=>typeof n==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(n),path);
+    optional(d,'replyKey',n=>typeof n==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(n),path);
     optional(d,'autoSendAt',time,path);optional(d,'stationery',n=>checkStationery(n).ok,path);
     optional(d,'deliveryReceipt',n=>object(n)&&id(n.letterId)&&time(n.at),path);
     optional(d,'deliveryPending',n=>n===true,path);

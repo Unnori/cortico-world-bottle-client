@@ -56,6 +56,7 @@ export interface LocalDraft {
   /** Reply only. Both are removed with the draft on send/discard/delete/clear. */
   autoSendKey?: string;
   autoSendAt?: number;
+  replyKey?: string;
   /** Confirmed delivery became impossible; body stays local until discard/delete/clear. */
   sendFailure?: 'expired';
   /** Remote delivery is confirmed; only local archival may be retried. Removed with this draft. */
@@ -323,7 +324,8 @@ export class LocalStore {
         ...(kind==='letter' && value.deliveryPending && value.throwIntent &&
           /^[\w-]{24,80}$/.test(value.throwIntent.operation) && /^[a-f0-9]{64}$/.test(value.throwIntent.scope)
           ? {throwIntent:value.throwIntent}:{}),
-        ...(value.deliveryPending === true ? {deliveryPending:true as const} : {}),
+        ...(value.deliveryPending === true ? {deliveryPending:true as const,
+          ...(kind==='reply'&&typeof value.replyKey==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value.replyKey)?{replyKey:value.replyKey}:{})} : {}),
         ...(kind === 'reply' && typeof value.letterId === 'string' ? { letterId: value.letterId } : {}),
         body: value.body,
         ...(kind === 'letter' && typeof value.topic === 'string' && value.topic ? { topic: value.topic } : {}),
@@ -776,11 +778,13 @@ export class LocalStore {
     if(!present)this.originals.set(next.letterId,successor);
   }
 
-  setDeliveryPending(draft: LocalDraft, pending: boolean,intent?:ThrowIntent): void {
+  setDeliveryPending(draft: LocalDraft, pending: boolean,intent?:ThrowIntent,replyKey?:string): void {
     const current = this.deliveryDraft(draft), previous = current.deliveryPending, previousOriginal = draft.deliveryPending;
-    const beforeIntent=current.throwIntent;
+    const beforeIntent=current.throwIntent,beforeReplyKey=current.replyKey;
     if(intent)current.throwIntent=draft.throwIntent=intent;
     else if(!pending){delete current.throwIntent;delete draft.throwIntent;}
+    if(replyKey)current.replyKey=draft.replyKey=replyKey;
+    else if(!pending){delete current.replyKey;delete draft.replyKey;}
     if (pending) {current.deliveryPending = true; draft.deliveryPending = true;}
     else {delete current.deliveryPending; delete draft.deliveryPending;}
     try {
@@ -790,6 +794,8 @@ export class LocalStore {
     } catch (error) {
       if(beforeIntent)current.throwIntent=draft.throwIntent=beforeIntent;
       else {delete current.throwIntent;delete draft.throwIntent;}
+      if(beforeReplyKey)current.replyKey=draft.replyKey=beforeReplyKey;
+      else {delete current.replyKey;delete draft.replyKey;}
       if (previous) current.deliveryPending = previous; else delete current.deliveryPending;
       if (previousOriginal) draft.deliveryPending = previousOriginal; else delete draft.deliveryPending;
       lastWriteError = error instanceof Error ? error.message : String(error);
@@ -827,8 +833,8 @@ export class LocalStore {
       this.commitCorrespondence({sent, received, held,
         draft:this.draft === current ? null : this.draft,
         letterDraft:this.letterDraft === current ? null : this.letterDraft},
-        original?db=>{
-          this.putOriginal(db,original);
+        (original || current.parent)?db=>{
+          if(original)this.putOriginal(db,original);
           if(current.parent)writeDocumentTo(db,'parentDraft',null);
         }:undefined);
       if(current.parent)this.parentDraft=null;
@@ -860,7 +866,7 @@ export class LocalStore {
   finishHolding({id:letterId,outcome,discard,notAccepted}:HoldingSettlement):void {
     const draft=this.draft?.letterId===letterId ? this.draft : null;
     const discarded=discard && draft?.draftId===discard.draftId && draft.revision===discard.revision;
-    if(draft?.deliveryReceipt || draft?.deliveryPending && (!notAccepted || outcome==='replied'))
+    if(draft?.deliveryReceipt || draft?.deliveryPending && !notAccepted)
       throw Error('寄送结果尚未核对。');
     const held=this.held?.letterId===letterId ? this.held : null;
     const original=held?.body || draft ? this.receivedOriginal(letterId)
@@ -876,7 +882,7 @@ export class LocalStore {
       // A definitive loss may arrive via sync before the initial reservation is retried.
       nextDraft=draft.autoSendKey && !draft.autoSendAt ? null
         : this.versionDraft({...draft,sendPolicy:'manual',sendFailure:'expired'},draft);
-      if(nextDraft)delete nextDraft.deliveryPending;
+      if(nextDraft){delete nextDraft.deliveryPending;delete nextDraft.replyKey;}
     }
     this.commitCorrespondence({sent:this.sent,
       received:record ? this.replaceReceived(record) : this.received,
@@ -989,6 +995,34 @@ export class LocalStore {
     this.saveLetterbook();
   }
 
+  /** Count delivered shared reading for a private reply without touching ordinary buckets or other scopes. */
+  notePrivateReplyRead(scope: string, letterId: string, at = Date.now()): void {
+    const index = this.privateReplies.findIndex(item => item.letterId === letterId && item.scope === scope);
+    if (index >= 0) {
+      const record = this.privateReplies[index]!;
+      const updated: PrivateReply = {
+        ...record,
+        lastReadAt: at,
+        readCount: Math.min(Number.MAX_SAFE_INTEGER, readingCount(record.readCount) + 1),
+      };
+      try {
+        localTransaction(this.dir, db => {
+          const result = db.prepare("UPDATE local_records SET json=? WHERE bucket='private-reply' AND id=? AND json_extract(json,'$.scope')=?")
+            .run(JSON.stringify(updated), letterId, scope);
+          if (Number(result.changes) !== 1) throw Error('私人回音未完整保存。');
+        });
+        this.privateReplies[index] = updated;
+        if (this.savedReplyIndex.get(letterId) === record) this.savedReplyIndex.set(letterId, updated);
+        lastWriteError = null;
+      } catch (error) {
+        lastWriteError = error instanceof Error ? error.message : String(error);
+        throw error;
+      }
+      return;
+    }
+    if (this.privateReplyScope(letterId) === scope) this.noteRead('reply', letterId, at);
+  }
+
   /** 记下我回过的那段正文（只用于「一起读信」的上文）。 */
   setReceivedMyReply(letterId: string, body: string, stationery?: Stationery): void {
     const hit = this.received.find((item) => item.letterId === letterId);
@@ -1006,14 +1040,28 @@ export class LocalStore {
     this.saveLetterbook();
   }
 
-  discardRetainedReply(letterId:string,draftId:string):void {
+  discardRetainedReply(letterId:string,draftId:string,clearCurrentDraft=false):void {
     const record=this.received.find(r=>r.letterId===letterId);
-    if(!record)return;
-    record.unsentReplies=record.unsentReplies?.filter(r=>r.draftId!==draftId);
-    localTransaction(this.dir, db => {
-      writeDocumentTo(db, 'bottle-letterbook.json', { held: this.held, replies: this.savedReplies, sent: this.sent, received: this.received });
-      deleteTranslationPartFrom(db, letterId, `unsent:${draftId}`);
-    });
+    if(!record && !clearCurrentDraft)return;
+    const nextUnsent=record?.unsentReplies?.filter(r=>r.draftId!==draftId);
+    const nextReceived=record?this.received.map(r=>r===record?{...record,unsentReplies:nextUnsent}:r):this.received;
+    try {
+      localTransaction(this.dir, db => {
+        if (clearCurrentDraft) {
+          writeDocumentTo(db, 'bottle-draft.json', { draft: null, letterDraft: this.letterDraft });
+        }
+        if (record) {
+          writeDocumentTo(db, 'bottle-letterbook.json', { held: this.held, replies: this.savedReplies, sent: this.sent, received: nextReceived });
+          deleteTranslationPartFrom(db, letterId, `unsent:${draftId}`);
+        }
+      });
+      if (record) record.unsentReplies=nextUnsent;
+      if (clearCurrentDraft) this.draft = null;
+      lastWriteError = null;
+    } catch (error) {
+      lastWriteError = error instanceof Error ? error.message : String(error);
+      throw error;
+    }
   }
 
   setReceivedOutcome(letterId: string, outcome: ReceivedOutcome): void {

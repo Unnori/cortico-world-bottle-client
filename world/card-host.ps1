@@ -365,9 +365,24 @@ function Invoke-CardAction([string]$id) {
     foreach ($b in $script:buttons) { $b.IsEnabled = $true }
     $script:busy = $false
   } catch {
-    $script:status.Text = if ($id -eq 'send') { '未收到寄送结果，请打开信箱核对草稿和已发出记录，先不要重复投递。' } else { '信箱没回音，稍后再试。' }
+    $errMsg = $null
+    try {
+      $resp = $_.Exception.Response
+      if ($resp) {
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $errBody = $reader.ReadToEnd()
+        $reader.Dispose()
+        if ($errBody) {
+          $errJson = $errBody | ConvertFrom-Json
+          if ($errJson -and $errJson.message) { $errMsg = [string]$errJson.message }
+        }
+      }
+    } catch {}
+    $script:status.Text = if ($errMsg) { $errMsg } elseif ($id -eq 'send') { '未收到寄送结果，请打开信箱核对草稿和已发出记录，先不要重复投递。' } else { '信箱没回音，稍后再试。' }
     $script:status.Visibility = 'Visible'
-    foreach ($b in $script:buttons) { $b.IsEnabled = $true }
+    foreach ($b in $script:buttons) {
+      if ($errMsg -or $id -ne 'send' -or $b.Tag -ne 'send') { $b.IsEnabled = $true }
+    }
     $script:busy = $false
   } finally {
     if ($client) { $client.Dispose() }

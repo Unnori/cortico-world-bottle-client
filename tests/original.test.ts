@@ -589,6 +589,68 @@ describe.skipIf(!root)('P11 World → signed independent sea → two isolated le
     expect(reload(copy).originals.get(letterId)?.proof).toBeUndefined();
     expect(JSON.stringify(captureBackup(copy.dir))).not.toContain('SYNTHETIC');
   });
+  it('counts delivered shared readings for a private reply only, without leaking to ordinary views or drifting on disk failure',async()=>{
+    const s=await rig(),{h}=s,letterId=await personalPost(h);
+    let host=Reflect.get(h.world,'host') as FakeHost;
+    await replyFromPeer(s,letterId);
+    await host.deliverDeferred(h.world);
+    h.world.onTurnEnded();
+    const readCount=()=>page(h).snapshot().standaloneReplies?.find(row=>row.letterId===letterId)?.readCount;
+    expect(readCount()).toBe(0);
+
+    // Original-only shared reading does not increment reply readCount.
+    expect(await desk(h,'read',{letterId,original:true,confirm:true})).toMatchObject({ok:true});
+    const origOnly=await host.deliverDeferred(h.world);
+    expect(origOnly[0].text).toContain(mine.body);
+    expect(readCount()).toBe(0);
+    h.world.onTurnEnded();
+
+    // Discarded shared reading with reply does not increment readCount.
+    expect(await desk(h,'read',{letterId,original:true,reply:true,confirm:true})).toMatchObject({ok:true});
+    const queued=host.deferred.pop()!;
+    const discardedText=await queued.render();
+    expect(discardedText).toContain(replyText);
+    h.world.onEventsSettled([{type:queued.type,source:'bottle',ts:new Date().toISOString(),origin:queued.origin??'external',meta:queued.meta,text:String(discardedText),cursor:1,contextDelivery:'deliver',blobs:[]}],'discarded');
+    expect(readCount()).toBe(0);
+
+    // Original + reply delivered increments once; duplicate settle cannot double-count.
+    expect(await desk(h,'read',{letterId,original:true,reply:true,confirm:true})).toMatchObject({ok:true});
+    const both=await host.deliverDeferred(h.world);
+    expect(both[0].text).toContain(mine.body);
+    expect(both[0].text).toContain(replyText);
+    expect(readCount()).toBe(1);
+    h.world.onEventsSettled(both,'delivered');
+    expect(readCount()).toBe(1);
+    h.world.onTurnEnded();
+
+    // Persists across restart and stays hidden from ordinary mailbox/remote/archive surfaces.
+    await h.world.stop();host=new FakeHost();await h.world.start(host);
+    expect(readCount()).toBe(1);
+    expect(JSON.stringify([page(h).snapshot(undefined,'remote'),page(h).exportArchive!()])).not.toContain(letterId);
+    expect(await callTool(h.world,'bottle_mailbox')).not.toContain(letterId);
+
+    // Reply-only delivered increments to 2.
+    expect(await desk(h,'read',{letterId,reply:true,confirm:true})).toMatchObject({ok:true});
+    const replyOnly=await host.deliverDeferred(h.world);
+    expect(replyOnly[0].text).toContain(replyText);
+    expect(readCount()).toBe(2);
+    h.world.onTurnEnded();
+
+    // Inviting a note draft with reply does not increment readCount.
+    expect(await desk(h,'note',{letterId,reply:true,confirm:true})).toMatchObject({ok:true});
+    await host.deliverDeferred(h.world);
+    expect(readCount()).toBe(2);
+    h.world.onTurnEnded();
+
+    // SQLite update failure leaves in-memory count aligned with disk.
+    sql(h,"CREATE TRIGGER fail_private_read BEFORE UPDATE ON local_records WHEN NEW.bucket='private-reply' BEGIN SELECT RAISE(ABORT,'disk full'); END");
+    expect(await desk(h,'read',{letterId,original:true,reply:true,confirm:true})).toMatchObject({ok:true});
+    await host.deliverDeferred(h.world);
+    expect(readCount()).toBe(2);
+    expect(reload(h).privateReplies.find(row=>row.letterId===letterId)?.readCount).toBe(2);
+    sql(h,'DROP TRIGGER fail_private_read');
+    h.world.onTurnEnded();
+  });
   it.each([true,false])('deletion before the response keeps the explicit local choice across restarts: receive=%s',async receive=>{
     const s=await rig(),{h}=s,id=await personalPost(h);
     expect(await page(h).forget(id,'remote',receive)).toMatchObject({ok:false});

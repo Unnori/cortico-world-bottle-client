@@ -52,9 +52,9 @@ export function pageHtml(
   const externalArrowSvg = renderInlineSvg('nori-external', 'external-icon', 'width="13" height="13"');
   const communityChannelsHtml = `
   <a class="feedback-path feedback-form" href="${FEEDBACK_FORM_URL}" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.formTitle">${esc(t('mailbox.feedback.formTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.formDesc">${esc(t('mailbox.feedback.formDesc'))}</small></a>
-  <details class="feedback-qr"><summary data-i18n="mailbox.feedback.qrSummary">${esc(t('mailbox.feedback.qrSummary'))}</summary><img src="/feedback-qr.png" width="240" height="240" alt="${esc(t('mailbox.feedback.qrAlt'))}"><p class="feedback-whisper" data-i18n="mailbox.feedback.qrWhisper">${esc(t('mailbox.feedback.qrWhisper'))}</p></details>
+  <details class="feedback-qr"><summary data-i18n="mailbox.feedback.qrSummary">${esc(t('mailbox.feedback.qrSummary'))}</summary><img src="/feedback-qr.png" width="240" height="240" alt="${esc(t('mailbox.feedback.qrAlt'))}" data-i18n-alt="mailbox.feedback.qrAlt"><p class="feedback-whisper" data-i18n="mailbox.feedback.qrWhisper">${esc(t('mailbox.feedback.qrWhisper'))}</p></details>
   <a class="feedback-path feedback-wall" id="feedback-wall-link" href="${FEEDBACK_WALL_URL}" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.wallTitle">${esc(t('mailbox.feedback.wallTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.wallDesc">${esc(t('mailbox.feedback.wallDesc'))}</small></a>
-  <div class="feedback-path feedback-group"><strong data-i18n="mailbox.feedback.groupTitle">${esc(t('mailbox.feedback.groupTitle'))}</strong><p>${zhUi ? '各大「Coo 的家长群」1～5 群我都在，直接 <b>@会动的毛球</b> 就能找到我。不确定是不是问题，也没关系。' : esc(t('mailbox.feedback.groupBody'))}</p></div>
+  <div class="feedback-path feedback-group"><strong data-i18n="mailbox.feedback.groupTitle">${esc(t('mailbox.feedback.groupTitle'))}</strong><p id="feedback-group-body">${zhUi ? '各大「Coo 的家长群」1～5 群我都在，直接 <b>@会动的毛球</b> 就能找到我。不确定是不是问题，也没关系。' : esc(t('mailbox.feedback.groupBody'))}</p></div>
   <a class="feedback-path feedback-tip" id="feedback-postscript-link" href="${POSTSCRIPT_URL}" target="_blank" rel="noopener noreferrer"><strong><span data-i18n="mailbox.feedback.tipTitle">${esc(t('mailbox.feedback.tipTitle'))}</span>${externalArrowSvg}</strong><small data-i18n="mailbox.feedback.tipDesc">${esc(t('mailbox.feedback.tipDesc'))}</small></a>`;
 
   const feedbackCommunitySection = zhUi
@@ -127,7 +127,7 @@ ${renderReaderHtml(t)}
           <button id="theme-paper" type="button" aria-pressed="false"><span class="theme-swatch swatch-paper" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.paper">${esc(t('mailbox.theme.paper'))}</strong><small data-i18n="mailbox.theme.paperSub">${esc(t('mailbox.theme.paperSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
           <button id="theme-epistle" type="button" aria-pressed="false"><span class="theme-swatch swatch-epistle" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.epistle">${esc(t('mailbox.theme.epistle'))}</strong><small data-i18n="mailbox.theme.epistleSub">${esc(t('mailbox.theme.epistleSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
           <button id="theme-host" type="button" aria-pressed="false"><span class="theme-swatch swatch-ocean" aria-hidden="true"></span><span><strong data-i18n="mailbox.theme.host">${esc(t('mailbox.theme.host'))}</strong><small data-i18n="mailbox.theme.hostSub">${esc(t('mailbox.theme.hostSub'))}</small></span><span class="theme-check" aria-hidden="true">${renderInlineSvg('nori-check', '', '', 'mini')}</span></button>
-          </div><div class="appearance-settings"><p data-i18n="mailbox.theme.modeLabel">${esc(t('mailbox.theme.modeLabel'))}</p><div class="appearance-options" role="group" aria-label="${esc(t('mailbox.theme.modeLabel'))}" data-i18n-aria="mailbox.theme.modeLabel"><button id="mode-system" type="button" aria-pressed="true" data-i18n="mailbox.theme.modeSystem">${esc(t('mailbox.theme.modeSystem'))}</button><button id="mode-light" type="button" aria-pressed="false" data-i18n="mailbox.theme.modeLight">${esc(t('mailbox.theme.modeLight'))}</button><button id="mode-dark" type="button" aria-pressed="false" data-i18n="mailbox.theme.modeDark">${esc(t('mailbox.theme.modeDark'))}</button></div><small id="theme-sync-note" role="status">${esc(t('mailbox.theme.syncNoteDefault'))}</small><small id="theme-card-note" role="status">${esc(t('mailbox.theme.cardNoteDefault'))}</small></div>
+          </div><div class="appearance-settings"><p data-i18n="mailbox.theme.modeLabel">${esc(t('mailbox.theme.modeLabel'))}</p><div class="appearance-options" role="group" aria-label="${esc(t('mailbox.theme.modeLabel'))}" data-i18n-aria="mailbox.theme.modeLabel"><button id="mode-system" type="button" aria-pressed="true" data-i18n="mailbox.theme.modeSystem">${esc(t('mailbox.theme.modeSystem'))}</button><button id="mode-light" type="button" aria-pressed="false" data-i18n="mailbox.theme.modeLight">${esc(t('mailbox.theme.modeLight'))}</button><button id="mode-dark" type="button" aria-pressed="false" data-i18n="mailbox.theme.modeDark">${esc(t('mailbox.theme.modeDark'))}</button></div><small id="theme-sync-note" role="status">${esc(t('mailbox.theme.syncNoteDefault'))}</small><small id="theme-card-note" role="status" data-i18n="mailbox.theme.cardNoteDefault">${esc(t('mailbox.theme.cardNoteDefault'))}</small></div>
           <div class="language-settings"><p data-i18n="mailbox.lang.label">${esc(t('mailbox.lang.label'))}</p><select id="language-select" aria-label="${esc(t('mailbox.lang.label'))}" data-i18n-aria="mailbox.lang.label">${langOptionsHtml}</select><small id="language-note" role="status"></small></div>
           <p id="my-font-current" class="theme-font-current" role="status">${esc(t('mailbox.theme.fontCurrent', { name: t('mailbox.theme.fontDefault', { name: DEFAULT_MY_FONT.name }) }))}</p>
           ${renderCustomizationHtml(t)}
@@ -229,8 +229,8 @@ ${renderReaderHtml(t)}
 <dialog class="feedback-dialog tip-dialog" id="tip-dialog" aria-labelledby="tip-title" aria-describedby="tip-note">
   <div class="feedback-heading"><div><span class="feedback-kicker" data-i18n="mailbox.tip.kicker">${esc(t('mailbox.tip.kicker'))}</span><h2 id="tip-title" data-i18n="mailbox.tip.title">${esc(t('mailbox.tip.title'))}</h2></div><button id="tip-close" class="feedback-close" type="button" aria-label="${esc(t('mailbox.tip.closeAria'))}" data-i18n-aria="mailbox.tip.closeAria" autofocus>${renderInlineSvg('nori-ink-cross', '', '', 'mini')}</button></div>
   <div class="tip-visuals">
-    <figure class="tip-qr-frame"><img class="tip-qr-img" src="/tip-qr.jpg" width="260" height="260" alt="${esc(t('mailbox.tip.qrAlt'))}" loading="lazy"></figure>
-    <figure class="tip-sticker-wrap"><img class="tip-sticker-img" src="/tip-sticker.png" width="132" height="132" alt="${esc(t('mailbox.tip.stickerAlt'))}" loading="lazy"><figcaption><span data-i18n="mailbox.tip.thanks">${esc(t('mailbox.tip.thanks'))}</span><small data-i18n="mailbox.tip.artist">${esc(t('mailbox.tip.artist'))}</small></figcaption></figure>
+    <figure class="tip-qr-frame"><img class="tip-qr-img" src="/tip-qr.jpg" width="260" height="260" alt="${esc(t('mailbox.tip.qrAlt'))}" data-i18n-alt="mailbox.tip.qrAlt" loading="lazy"></figure>
+    <figure class="tip-sticker-wrap"><img class="tip-sticker-img" src="/tip-sticker.png" width="132" height="132" alt="${esc(t('mailbox.tip.stickerAlt'))}" data-i18n-alt="mailbox.tip.stickerAlt" loading="lazy"><figcaption><span data-i18n="mailbox.tip.thanks">${esc(t('mailbox.tip.thanks'))}</span><small data-i18n="mailbox.tip.artist">${esc(t('mailbox.tip.artist'))}</small></figcaption></figure>
   </div>
   <blockquote class="tip-quote" data-i18n="mailbox.tip.quote">${esc(t('mailbox.tip.quote'))}</blockquote>
   <p class="tip-note" id="tip-note">${zhUi ? '打开微信扫一扫即可直接赞赏；赞赏时<strong>可以选择匿名，也可以留言</strong>写一句想说的话。不强制，随心就好，哪怕只是来海边坐坐也很开心。' : esc(t('mailbox.tip.note'))}</p>
@@ -363,8 +363,13 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     appearanceSave = appearanceSave.then(function () {
       return fetch('/appearance', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-bottle': '1' }, body: JSON.stringify(preference) })
         .then(function (res) { if (!res.ok) throw new Error('appearance unavailable');
-          document.getElementById('theme-card-note').textContent = tr('mailbox.theme.cardNoteSaved', '已记住，桌面信笺也会换上相同配色。'); })
-        .catch(function () { document.getElementById('theme-card-note').textContent = tr('mailbox.theme.cardNoteFailed', '网页已换色，暂未同步到桌面信笺；再次选择可重试。'); });
+          var cardNote = document.getElementById('theme-card-note');
+          cardNote.setAttribute('data-i18n', 'mailbox.theme.cardNoteSaved');
+          cardNote.textContent = tr('mailbox.theme.cardNoteSaved', '已记住，桌面信笺也会换上相同配色。'); })
+        .catch(function () {
+          var cardNote = document.getElementById('theme-card-note');
+          cardNote.setAttribute('data-i18n', 'mailbox.theme.cardNoteFailed');
+          cardNote.textContent = tr('mailbox.theme.cardNoteFailed', '网页已换色，暂未同步到桌面信笺；再次选择可重试。'); });
     });
   }
   function applyTheme(value, persist) {
@@ -400,6 +405,34 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       var key = node.getAttribute('data-i18n-placeholder');
       if (key) node.setAttribute('placeholder', tr(key, node.getAttribute('placeholder') || ''));
     });
+    document.querySelectorAll('[data-i18n-alt]').forEach(function (node) {
+      var key = node.getAttribute('data-i18n-alt');
+      if (key) node.setAttribute('alt', tr(key, node.getAttribute('alt') || ''));
+    });
+    var groupBody = document.getElementById('feedback-group-body');
+    if (groupBody) {
+      if (isZhUi()) {
+        groupBody.replaceChildren(
+          document.createTextNode('各大「Coo 的家长群」1～5 群我都在，直接 '),
+          el('b', null, '@会动的毛球'),
+          document.createTextNode(' 就能找到我。不确定是不是问题，也没关系。')
+        );
+      } else {
+        groupBody.textContent = tr('mailbox.feedback.groupBody', groupBody.textContent);
+      }
+    }
+    var tipNote = document.getElementById('tip-note');
+    if (tipNote) {
+      if (isZhUi()) {
+        tipNote.replaceChildren(
+          document.createTextNode('打开微信扫一扫即可直接赞赏；赞赏时'),
+          el('strong', null, '可以选择匿名，也可以留言'),
+          document.createTextNode('写一句想说的话。不强制，随心就好，哪怕只是来海边坐坐也很开心。')
+        );
+      } else {
+        tipNote.textContent = tr('mailbox.tip.note', tipNote.textContent);
+      }
+    }
     var feedbackLabel = document.querySelector('#feedback-entry span');
     if (feedbackLabel) feedbackLabel.textContent = tr('mailbox.feedback', '反馈');
     var feedbackWhisper = document.getElementById('feedback-whisper');
@@ -620,7 +653,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
           if (item.confirm && !window.confirm(item.confirm)) return;
           if (item.offshore) { confirmOffshore(item.letterId, btn); return; }
           if (item.repost) { confirmRepost(item.repost, btn); return; }
-          run(item.path, btn, item.ref ? {kind:item.kind,draftId:item.ref.draftId,revision:item.ref.revision} : item.letterId ? {letterId:item.letterId} : item.kind ? { kind: item.kind } : undefined);
+          run(item.path, btn, item.body || (item.ref ? {kind:item.kind,draftId:item.ref.draftId,revision:item.ref.revision} : item.letterId ? {letterId:item.letterId} : item.kind ? { kind: item.kind } : undefined));
         };
       }
       box.appendChild(btn);
@@ -700,7 +733,10 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       card.appendChild(el('div','hint',tr(isLetter ? (confirmed ? 'mailbox.repost.receipt' : 'mailbox.repost.checking') :
         (confirmed ? 'mailbox.offshore.receipt' : 'mailbox.offshore.pending'))));
       if (confirmed) card.appendChild(buttons([{label:tr('mailbox.offshore.saveReceipt'),path:'/send',kind:draft.kind,ref:draft,style:'seal'}]));
-      else if (isLetter) card.appendChild(buttons([{label:tr('mailbox.repost.discard'),confirm:tr('mailbox.repost.discardCheck'),path:'/discard',kind:'letter',ref:draft,style:'ghost'}]));
+      else card.appendChild(buttons([
+        {label:tr('mailbox.offshore.reconcile','核对海边状态'),path:'/desk',body:{action:'reconcile',kind:draft.kind,draftId:draft.draftId,revision:draft.revision},style:'seal'},
+        {label:tr(isLetter?'mailbox.repost.discard':'mailbox.offshore.discardPending','删除本机未决稿'),confirm:tr(isLetter?'mailbox.repost.discardCheck':'mailbox.offshore.discardPendingCheck'),path:'/discard',kind:draft.kind,ref:draft,style:'ghost'}
+      ]));
       return card;
     }
     var offshore = !isLetter && !draft.sendFailure && draftOriginal && draftOriginal.offshore;
@@ -858,7 +894,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     card.appendChild(letterSheet({ body: s.held.body || _t('mailbox.held.deadBodyFallback', '这封的字已经不在海上了。'), fontId: s.held.fontId, signature: s.held.signature || _sender(s.held.from, false), stationery: s.held.stationery }));
     appendReceivedStamp(card,s.held.receivedAt);
     card.appendChild(el('div', 'meta', _t('mailbox.held.deadMeta', '海那边已经没有它了，你这边还留着。')));
-    card.appendChild(buttons([{ label: _t('mailbox.btn.keep', '珍藏'), path: '/keep', style: 'seal' }]));
+    card.appendChild(buttons([{ label: _t('mailbox.btn.keep', '珍藏'), path: '/keep', letterId: s.held.letterId, style: 'seal' }]));
     return card;
   }
 
@@ -895,7 +931,9 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     var lang = (typeof i18nData !== 'undefined' && i18nData && i18nData.lang) || 'zh';
     var zh = lang === 'zh' || lang === 'zh-Hant';
     var base = zh ? 'zh' : 'en';
-    var targetLang = translations[lang] ? lang : translations[base] ? base : (isSeed && translations.en ? 'en' : Object.keys(translations)[0]);
+    var targetLang = isSeed
+      ? (translations[lang] ? lang : translations[base] ? base : (translations.en ? 'en' : Object.keys(translations)[0]))
+      : (translations[lang] ? lang : (lang === 'zh-Hant' && translations.zh ? 'zh' : null));
     var entry = targetLang && translations[targetLang];
     if (!entry || typeof entry.body !== 'string' || !entry.body.trim()) return null;
     var key = translationModeKey(letterId, part);
@@ -1168,7 +1206,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     if (info && info.mode === 'both') card.appendChild(buildBilingualPanel(info));
     appendReceivedStamp(card,s.held.receivedAt);
     card.appendChild(el('div', 'meta', _t('sender.archipelagoResident', '来自群岛上的某位居民')));
-    card.appendChild(buttons([{ label: _t('mailbox.btn.stashSeed', '收好'), path: '/dismiss', style: 'seal' }]));
+    card.appendChild(buttons([{ label: _t('mailbox.btn.stashSeed', '收好'), path: '/dismiss', letterId: s.held.letterId, style: 'seal' }]));
     return card;
   }
 
@@ -1840,7 +1878,6 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       focusDeskArrival();
     }).catch(function () {
       if (sequence !== refreshSequence) return;
-      if(typeof verifyPersonalView==='function')verifyPersonalView(null);
       state = state || { draft: null, held: null, sent: [], received: [], quota: null, online: false };
       state.online = false;
       render();

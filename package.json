@@ -1,6 +1,6 @@
 {
   "name": "cortico-world-bottle",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "description": "你和 Coo 共用一个匿名信箱。你可以亲笔写信，Coo 可以写信、回信和纸条；私人原信和回音分别授权共读。",
   "keywords": [

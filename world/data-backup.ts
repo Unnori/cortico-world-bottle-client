@@ -257,8 +257,11 @@ export class DataBackupManager {
   cleanup():void{this.prune();}
   dispose():void{this.epoch++;for(const t of this.transfers.values())try{unlinkSync(t.path);}catch{}this.transfers.clear();this.previews.clear();}
   status():{engine:string;revision:number;migration:unknown;retainedSources:string[];backups:ReturnType<typeof localBackups>;counts:Counts;devices:string[];sounds:Array<{id:string;name:string}>;categories:Array<{id:DataCategory;label:string}>} {this.prune();return {...localStorageStatus(this.dir),...withDatabase(this.dir,db=>{
+    const isolated=privateLetterIds(db);
+    const isPrivate=(id:string)=>isolated.has(id)||Boolean(this.hooks.isPrivate?.(id));
+    const countPublic=(bucket:string)=>((db.prepare('SELECT id FROM local_records WHERE bucket=?').all(bucket) as unknown as Array<{id:string}>).filter(r=>!isPrivate(String(r.id))).length);
     const count=(bucket:string,extra='')=>Number((db.prepare('SELECT COUNT(*) AS n FROM local_records WHERE bucket=? '+extra).get(bucket) as unknown as {n:number}).n);
-    const sent=count('sent'),reply=count('reply'),received=count('received',"AND COALESCE(json_extract(json,'$.seed'),0)<>1"),system=count('received',"AND json_extract(json,'$.seed')=1");
+    const sent=countPublic('sent'),reply=countPublic('reply'),received=count('received',"AND COALESCE(json_extract(json,'$.seed'),0)<>1"),system=count('received',"AND json_extract(json,'$.seed')=1");
     return {counts:{sent,reply,received,system,total:sent+reply+received+system},devices:(db.prepare("SELECT key FROM local_documents WHERE key LIKE 'device:%'").all() as unknown as Array<{key:string}>).map(r=>r.key.slice(7)),sounds:(db.prepare("SELECT id,name FROM local_assets WHERE kind='sound'").all() as unknown as Array<{id:string;name:string}>).map(r=>({id:r.id,name:r.name}))};
   }),categories:DATA_CATEGORIES.map(id=>({id,label:DATA_LABELS[id]}))};}
   private downloadable(bytes:Buffer,name:string):{id:string;size:number;name:string;chunkBytes:number}{

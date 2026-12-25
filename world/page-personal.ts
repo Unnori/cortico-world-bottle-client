@@ -62,6 +62,7 @@ export const personalStyles=`
   @media(prefers-reduced-motion:reduce) { .desk-pill { transition:none; } .desk-pill:hover:not(:disabled) { transform:none; } }
   #personal-dialog :focus-visible,.desk-choices :focus-visible,.desk-pill:focus-visible { outline:2px solid var(--accent-text); outline-offset:3px; }
   .personal-note { border-inline-start:3px solid var(--sea); padding-inline-start:12px; white-space:pre-wrap; }
+  .personal-reply-label { font-size:12px; color:var(--muted); line-height:1.4; }
   #personal-info { position:sticky; bottom:0; background:var(--card); padding-block:8px; z-index:2; color:var(--accent-text); }
   #personal-info:empty { display:none; }
   .desk-choices { margin-top:10px; }
@@ -163,6 +164,7 @@ export const personalScript=String.raw`
       }
       return;
     }
+    if(plan.phase==='cancelled')return;
     function time(at){return new Date(at).toLocaleString(uiLocaleTag(),{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
     var notice=el('div','notice',deskText(plan.phase,{start:time(plan.startsAt),end:time(plan.endsAt)}));
     if(plan.phase!=='cancelled'){
@@ -335,7 +337,8 @@ export const personalScript=String.raw`
     return reply;
   }
   function personalSheet(parent,letter,own){
-    parent.appendChild(letterSheet({topic:letter.topic,body:letter.body,own:own,signature:own?null:letter.from,stationery:letter.stationery}));
+    var sig=own?null:(typeof uiSender==='function'?uiSender(letter.from,false):letter.from);
+    parent.appendChild(letterSheet({topic:letter.topic,body:letter.body,fontId:own?null:letter.fontId,own:own,signature:sig,stationery:letter.stationery}));
   }
   function initialDecorations(stationery){
     if(!stationery)return [];
@@ -345,7 +348,7 @@ export const personalScript=String.raw`
       return {
         doodle:item.doodle||undefined,
         customSvg:item.customSvg||undefined,
-        color:/^#[0-9a-f]{6}$/i.test(item.color||'')?String(item.color).toLowerCase():'#456789',
+        color:/^#[0-9a-f]{6}$/i.test(item.color||'')?String(item.color).toLowerCase():(item.customSvg?undefined:'#456789'),
         x:clampRange(item.x,0,100,78),
         y:clampRange(item.y,0,100,82),
         width:clampRange(item.width,4,100,22),
@@ -361,7 +364,22 @@ export const personalScript=String.raw`
   function drawParentDraft(view){
     var d=view.draft,ref=d?{draftId:d.draftId,revision:d.revision}:{};
     var pane=personalFold(personalPane,pt('compose'),true,'compose');
-    if(d && d.pending){personalSheet(pane,d,true);pane.appendChild(el('p','meta',pt('pending')));return;}
+    if(d && d.pending){
+      personalSheet(pane,d,true);
+      pane.appendChild(el('p','meta',d.confirmed?tr('mailbox.repost.receipt'):pt('pending')));
+      if(view.local){
+        var pendingRow=personalRow(pane);
+        personalButton(pendingRow,tr(d.confirmed?'mailbox.offshore.saveReceipt':'mailbox.offshore.reconcile'),async function(){
+          var res=await privateCall(Object.assign({action:'reconcile'},ref));
+          personalDirty=false;await loadPersonal('letters');personalInfo.textContent=res.message||pt('done');refresh();
+        },true);
+        if(!d.confirmed)personalButton(pendingRow,tr('mailbox.repost.discard'),async function(){
+          if(!window.confirm(tr('mailbox.repost.discardCheck')))return;
+          await privateCall(Object.assign({action:'discard'},ref));personalDirty=false;await loadPersonal();personalInfo.textContent=pt('done');
+        });
+      }
+      return;
+    }
 
     var titleHead=el('div','personal-field-head');
     var titleLabel=el('label',null,pt('title'));titleLabel.htmlFor='parent-title';
@@ -749,16 +767,17 @@ export const personalScript=String.raw`
       if(personalDirty)return;
       studio.open=false;
       preview.replaceChildren();personalInfo.textContent='';
+      var canSend=typeof check.canSend==='boolean'?check.canSend:view.canSend;
       personalSheet(preview,check.draft,true);
       preview.appendChild(el('p','meta',pt('recipient',{bot:botName()})));
       if(check.last)preview.appendChild(el('p','hint',pt('last',{bot:botName()})));
-      if(!view.canSend)preview.appendChild(el('p','meta',pt('unavailable')));
+      if(!canSend)preview.appendChild(el('p','meta',pt('unavailable')));
       var send=personalButton(preview,pt('confirm'),async function(){
         if(personalDirty)return;
         var sent=await privateCall(Object.assign({action:'send',confirm:true,token:check.token},ref));
         await loadPersonal('letters');personalInfo.textContent=sent.message||pt('sent');refresh();
       },true);
-      send.disabled=!view.canSend;
+      send.disabled=!canSend;
       preview.scrollIntoView({block:'nearest'});
     },true);
     var discard=personalButton(row,pt('discard'),async function(){
@@ -774,6 +793,9 @@ export const personalScript=String.raw`
       (reply?pt('reply'):sentStateText(original)):reply?pt('reply'):row.note || row.noteDraft?tr('mailbox.book.badgePaper'):pt('star'),open);
     if(original)personalSheet(pane,original,true);
     if(reply){
+      var replyMeta=personalRow(pane);
+      replyMeta.appendChild(el('span','personal-reply-label',pt('reply')));
+      replyMeta.appendChild(readBadge(reply.readCount));
       personalSheet(pane,reply,false);
       var translations=row.translations||{};
       Object.keys(translations).forEach(function(lang){
@@ -915,7 +937,7 @@ export const personalScript=String.raw`
         personalButton(line,pt(device.allowed?'revoke':'allow'),async function(){
           if(!window.confirm(pt(device.allowed?'revokeAsk':'allowAsk',{code:device.code})))return;
           await privateCall({action:'device',code:device.code,enabled:!device.allowed});
-          if(!personalDirty || window.confirm(pt('unsaved'))){await loadPersonal();return;}
+          if(!personalDirty){await loadPersonal();return;}
           device.allowed=!device.allowed;
           if(!device.allowed)line.remove();
           else line.lastChild.textContent=pt('revoke');
@@ -941,7 +963,7 @@ export const personalScript=String.raw`
     document.getElementById('personal-open').onclick=function(){openPersonal();};
     document.getElementById('personal-close').onclick=function(){if(!personalDirty || window.confirm(pt('unsaved')))personalDialog.close();};
     personalDialog.addEventListener('cancel',function(e){if(personalDirty && !window.confirm(pt('unsaved')))e.preventDefault();});
-    personalDialog.addEventListener('close',function(){if(!personalDialog.open)clearPersonal();});
+    personalDialog.addEventListener('close',function(){if(!personalDialog.open){clearPersonal();if(typeof focusDeskArrival==='function')focusDeskArrival();}});
     document.addEventListener('visibilitychange',function(){if(document.hidden && personalView)personalPane.hidden=true;});
     window.addEventListener('pagehide',function(){clearPersonal();if(personalDialog.open)personalDialog.close();});
   }
