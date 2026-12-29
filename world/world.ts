@@ -657,6 +657,10 @@ export class BottleWorld implements World {
     this.tokenRejected = false;
     this.reauthPending = null;
     this.autoReplyRetryAt = 0;
+    this.catching = false;
+    this.sendPending = null;
+    this.autoReplyWork = null;
+    this.perusePending = false;
     this.replyChangePending = false;
     this.pendingHoldingEnd = undefined;
     this.replyWindowHours = null;
@@ -748,6 +752,11 @@ export class BottleWorld implements World {
     this.stopBridge();
     this.generation += 1;
     this.autoReplyRetryAt = 0;
+    this.catching = false;
+    this.sendPending = null;
+    this.autoReplyWork = null;
+    this.replyChangePending = false;
+    this.perusePending = false;
     this.wake = null;
     this.quotaRefresh = null;
     this.syncPending=null;this.syncAttemptAt=-Infinity;this.syncSupported=undefined;
@@ -1990,9 +1999,10 @@ export class BottleWorld implements World {
 
   private async doCatch(actor: 'bot' | 'human' | 'bridge' = 'bot', remote = this.remoteAction('catch')): Promise<BottleToolResult> {
     if (this.catching) return failTool('已经在海边打捞了，请稍等。');
+    const generation = this.generation;
     this.catching = true;
     this.catchSucceeded = false;
-    try { return await this.catchOnce(actor, remote); } finally { this.catching = false; }
+    try { return await this.catchOnce(actor, remote); } finally { if (generation === this.generation) this.catching = false; }
   }
 
   private async recoverLegacyHeld(): Promise<{ letterId: string; from: string; windowUntil: string; caughtAt?: string } | null> {
@@ -3065,8 +3075,7 @@ export class BottleWorld implements World {
          preview.draft!==draft || !preview.valid() || this.autoReplyWork || this.replyChangePending)return error();
       if(!canSendNow())return error('unavailable');
       this.previews.clear();
-      this.sendPending=this.sendDraftOnce('letter',false,undefined,{draft,valid}).finally(()=>{this.sendPending=null;});
-      return this.sendPending;
+      return this.trackSendPending(this.sendDraftOnce('letter',false,undefined,{draft,valid}));
     }
     if(!scope)return error('unavailable');
     if(local && (action==='backup' || action==='compare' || action==='restore')){
@@ -3210,8 +3219,7 @@ export class BottleWorld implements World {
       note: async (id,surface) => visiblePaper(id,surface)?this.sendNote(id):missingPaper(),
       repost: async (id,surface='page',price) => {
         if(this.sendPending)return {ok:false,message:this.repostText('busy')};
-        this.sendPending=this.repostOriginal(id,surface,price).finally(()=>{this.sendPending=null;});
-        return this.sendPending;
+        return this.trackSendPending(this.repostOriginal(id,surface,price));
       },
       exportArchive: () => {this.pruneExpired();return exportArchive(this.store,this.stars,this.receivedNotes);},
       dataAction: (method,input)=>this.dataAction(method,input),
@@ -3815,12 +3823,19 @@ export class BottleWorld implements World {
     }
   }
 
+  private trackSendPending(work: Promise<PageResult>): Promise<PageResult> {
+    const tracked: Promise<PageResult> = work.finally(() => {
+      if (this.sendPending === tracked) this.sendPending = null;
+    });
+    this.sendPending = tracked;
+    return tracked;
+  }
+
   private sendDraft(kind?: DraftKind,automatic=false, expected?: DraftConfirmation): Promise<PageResult> {
     if(!automatic&&this.autoReplyWork)return this.autoReplyWork.then(()=>this.sendDraft(kind, false, expected));
     if (this.replyChangePending) return Promise.resolve({ ok: false, message: '正在处理回信稿，请稍等。' });
     if (this.sendPending) return Promise.resolve({ ok: false, message: '已有一封正在寄，请稍等。', close: false });
-    this.sendPending = this.sendDraftOnce(kind,automatic,expected).finally(() => { this.sendPending = null; });
-    return this.sendPending;
+    return this.trackSendPending(this.sendDraftOnce(kind,automatic,expected));
   }
 
   private finishConfirmedDelivery(draft: LocalDraft, receipt: NonNullable<LocalDraft['deliveryReceipt']>): PageResult {
@@ -4051,12 +4066,14 @@ export class BottleWorld implements World {
    * 只删草稿，不碰手里那封信——信稿废掉跟别人写给你的那封没有关系。
    */
   private async reconcilePendingDraft(draft: LocalDraft): Promise<PageResult> {
-    if (this.autoReplyWork) await this.autoReplyWork;
-    if (this.syncPending) await this.syncPending;
+    if (this.sendPending) await this.sendPending.catch(() => undefined);
+    if (this.autoReplyWork) await this.autoReplyWork.catch(() => undefined);
+    if (this.syncPending) await this.syncPending.catch(() => undefined);
     const uiLang = () => this.currentUiLanguage();
     const tr = (key: string) => this.i18n.t(uiLang(), key);
-    if (this.sendPending || this.replyChangePending || this.catching || this.pendingHoldingEnd)
-      return { ok: false, message: tr('mailbox.repost.busy') };
+    if (this.sendPending) return { ok: false, message: tr('mailbox.repost.busy') };
+    if (draft.kind === 'reply' && (this.replyChangePending || this.catching || this.pendingHoldingEnd))
+      return { ok: false, message: tr('mailbox.toast.busy') };
     const slot = () => draft.parent ? this.store.parentDraft : draft.kind === 'letter' ? this.store.letterDraft : this.store.draft;
     const current = slot();
     if (!current || current.draftId !== draft.draftId || current.revision !== draft.revision) {
@@ -4068,24 +4085,46 @@ export class BottleWorld implements World {
     if (!current.deliveryPending) return { ok: true, message: tr('mailbox.offshore.reconciledOpen') };
     if (!this.token()) await this.ensureIdentityOnce();
     if (!this.token()) return { ok: false, message: this.notConnectedLine('') };
+    if (slot() !== current) return !slot()
+      ? { ok: true, close: true, message: tr('mailbox.offshore.reconciledDone') }
+      : { ok: false, message: tr('mailbox.draft.changedToast') };
     if (current.kind === 'letter') {
+      if (this.sendPending) return { ok: false, message: tr('mailbox.repost.busy') };
       const generation = this.generation, account = this.replyAccount();
-      const work = (async (): Promise<PageResult> => {
+      return this.trackSendPending((async (): Promise<PageResult> => {
         try {
           const intent = current.throwIntent;
-          const res = await this.authed(() => {
-            if (generation !== this.generation || account?.scope !== this.replyAccount()?.scope)
-              throw new BottleError('network', 0, '同步身份已变化。');
-            const lookup = intent && account && intent.scope === account.scope ? { owner: account.owner, operation: intent.operation } : undefined;
-            return this.client.sync({ receiveSystemMail: false, ...(lookup ? { originals: lookup } : {}) });
-          });
+          let res: Awaited<ReturnType<BottleClient['sync']>> | null = null;
+          let quota = this.quota;
+          if (this.syncSupported !== false) {
+            try {
+              res = await this.authed(() => {
+                if (generation !== this.generation || account?.scope !== this.replyAccount()?.scope)
+                  throw new BottleError('network', 0, '同步身份已变化。');
+                const lookup = intent && account && intent.scope === account.scope ? { owner: account.owner, operation: intent.operation } : undefined;
+                return this.client.sync({ receiveSystemMail: false, ...(lookup ? { originals: lookup } : {}) });
+              });
+              this.syncSupported = true;
+              quota = res.quota;
+            } catch (syncErr) {
+              if (syncErr instanceof BottleError && [404, 405, 501].includes(syncErr.status)) this.syncSupported = false;
+              else throw syncErr;
+            }
+          }
+          if (!res) {
+            quota = await this.authed(() => {
+              if (generation !== this.generation || account?.scope !== this.replyAccount()?.scope)
+                throw new BottleError('network', 0, '同步身份已变化。');
+              return this.client.quota();
+            });
+          }
           if (generation !== this.generation || !this.host || account?.scope !== this.replyAccount()?.scope)
             return { ok: false, message: tr('mailbox.draft.changedToast') };
           this.online = true; this.lastNetError = null;
-          this.setQuota(res.quota);
+          if (quota) this.setQuota(quota);
           const live = slot();
           if (live !== current) return { ok: true, close: true, message: tr('mailbox.offshore.reconciledDone') };
-          if (intent && account && intent.scope === account.scope && res.quota?.original_v === 1 && res.originals?.owner === account.owner) {
+          if (res && intent && account && intent.scope === account.scope && res.quota?.original_v === 1 && res.originals?.owner === account.owner) {
             const receipt = live.deliveryReceipt ?? throwReceipt(live, account, res.originals.delivery);
             if (receipt) {
               const saved = this.finishConfirmedDelivery(live, receipt);
@@ -4100,41 +4139,56 @@ export class BottleWorld implements World {
               catch { return { ok: false, message: this.offshoreText('saveFailed') }; }
               return { ok: true, message: tr('mailbox.offshore.reconciledNotSent') };
             }
+            return { ok: false, message: tr('mailbox.repost.reconcileMismatch') };
           }
-          return { ok: false, message: tr('mailbox.repost.checking') };
+          try { this.store.setDeliveryPending(live, false); }
+          catch { return { ok: false, message: this.offshoreText('saveFailed') }; }
+          return { ok: true, message: tr('mailbox.repost.reconciledLegacy') };
         } catch (error) {
           this.noteNetError(error); this.online = false;
           return { ok: false, message: error instanceof BottleError && error.code !== 'network'
             ? formatBottleError(error, uiLang(), this.i18n) : this.notConnectedLine(tr('mailbox.repost.checking')) };
         }
-      })();
-      this.sendPending = work.finally(() => { if (this.sendPending === work) this.sendPending = null; });
-      return this.sendPending;
+      })());
     }
+    if (this.replyChangePending || this.catching || this.pendingHoldingEnd)
+      return { ok: false, message: tr('mailbox.toast.busy') };
     const generation = this.generation, letterId = current.letterId ?? '';
     if (!letterId) return { ok: false, message: tr('mailbox.draft.missingToast') };
     this.replyChangePending = true;
     try {
-      const res = await this.authed(() => this.client.sync({ heldLetterId: letterId, receiveSystemMail: false }));
+      let res: Awaited<ReturnType<BottleClient['sync']>> | null = null;
+      let fallbackQuota = this.quota;
+      if (this.syncSupported !== false) {
+        try {
+          res = await this.authed(() => this.client.sync({ heldLetterId: letterId, receiveSystemMail: false }));
+          this.syncSupported = true;
+        } catch (syncErr) {
+          if (syncErr instanceof BottleError && [404, 405, 501].includes(syncErr.status)) this.syncSupported = false;
+          else throw syncErr;
+        }
+      }
+      if (!res) fallbackQuota = await this.authed(() => this.client.quota());
       if (generation !== this.generation || !this.host || this.store.draft !== current)
         return { ok: false, message: tr('mailbox.draft.changedToast') };
       this.online = true; this.lastNetError = null;
-      const exact = holdingOutcome(letterId, res.heldEnd);
-      const active = res.holding?.id === letterId ? res.holding.active : undefined;
+      const quota = res ? res.quota : fallbackQuota!;
+      const exact = res ? holdingOutcome(letterId, res.heldEnd) : undefined;
+      const active = res && res.holding?.id === letterId ? res.holding.active : undefined;
       if (exact === 'returned' || exact === 'expired' || (active === false && exact !== 'replied')) {
         const end = exact === 'returned' ? 'returned' : 'expired';
-        this.setQuota(res.quota);
+        if (quota) this.setQuota(quota);
         if (this.store.draft === current && current.deliveryPending && !this.finishHolding(letterId, end, { notAccepted: true }))
           return { ok: false, message: this.offshoreText('settling') };
         return { ok: true, close: true, message: this.offshoreText(end) + ' ' + this.offshoreText('unsent') };
       }
       if (active === true) {
-        this.setQuota(res.quota);
+        if (quota) this.setQuota(quota);
         try { this.store.setDeliveryPending(current, false); }
         catch { return { ok: false, message: this.offshoreText('saveFailed') }; }
         return { ok: true, message: tr('mailbox.offshore.reconciledOpen') };
       }
-      if (exact === 'replied') {
+      if (exact === 'replied' && res) {
         const key = current.autoSendKey ?? current.replyKey;
         if (key) {
           const decor = stationeryDelivery(current.stationery, res.quota).stationery;
@@ -4160,8 +4214,16 @@ export class BottleWorld implements World {
         if (!this.finishHolding(letterId, 'replied', { notAccepted: true })) return { ok: false, message: this.offshoreText('settling') };
         return { ok: true, close: true, message: tr('mailbox.offshore.reconciledLegacyReplied') };
       }
-      this.setQuota(res.quota);
-      return { ok: false, message: this.offshoreText('pending') };
+      if (quota) this.setQuota(quota);
+      const held = this.store.held?.letterId === letterId ? this.store.held : null;
+      if (held && held.windowUntil <= this.now() && (!held.protectedUntil || held.protectedUntil <= this.now())) {
+        if (!this.finishHolding(letterId, 'expired', { notAccepted: true }))
+          return { ok: false, message: this.offshoreText('settling') };
+        return { ok: true, close: true, message: this.offshoreText('expired') + ' ' + this.offshoreText('unsent') };
+      }
+      try { this.store.setDeliveryPending(current, false); }
+      catch { return { ok: false, message: this.offshoreText('saveFailed') }; }
+      return { ok: true, message: tr('mailbox.offshore.reconciledUnverified') };
     } catch (error) {
       this.noteNetError(error); this.online = false;
       return { ok: false, message: error instanceof BottleError && error.code !== 'network'
@@ -4173,9 +4235,9 @@ export class BottleWorld implements World {
 
   private async discardDraft(kind?: DraftKind, expected?: DraftConfirmation, surface: Surface = 'page'): Promise<PageResult> {
     if (this.autoReplyWork) await this.autoReplyWork;
-    if (this.sendPending || this.replyChangePending) return {ok:false,message:'草稿正在处理，请稍后重试。'};
-    if (expected) { const problem=this.confirmationProblem(expected,kind); if(problem)return {ok:false,message:problem}; }
     const isLetter = kind === 'letter' ? true : kind === 'reply' ? false : !this.store.draft && !!this.store.letterDraft;
+    if (this.sendPending || (!isLetter && this.replyChangePending)) return {ok:false,message:'草稿正在处理，请稍后重试。'};
+    if (expected) { const problem=this.confirmationProblem(expected,kind); if(problem)return {ok:false,message:problem}; }
     if (isLetter) {
       if (!this.store.letterDraft) return { ok: false, message: '没有要扔掉的草稿。' };
       if(this.store.letterDraft.shelved || this.store.letterDraft.deliveryPending && (!expected || expected.headless || expected.controller || surface==='card'))

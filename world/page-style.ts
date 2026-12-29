@@ -290,8 +290,8 @@ export const pageStyles = `
   .feedback-qr > p { text-align:center; }
   .feedback-dialog { width:calc(100% - 32px); max-width:440px; max-height:88vh; max-height:88dvh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:27px; color:var(--ink); background:var(--card); box-shadow:0 20px 90px color-mix(in srgb,var(--ink) 23%,transparent); }
   .feedback-dialog::backdrop { background:var(--backdrop); }
-  #repost-dialog:modal, #offshore-dialog:modal { overscroll-behavior:contain; }
-  #repost-dialog::backdrop, #offshore-dialog::backdrop { overflow:hidden; overscroll-behavior:contain; }
+  .feedback-dialog:modal { overscroll-behavior:contain; }
+  .feedback-dialog::backdrop { overflow:hidden; overscroll-behavior:contain; }
   .feedback-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
   .feedback-kicker { color:var(--muted); font-size:11px; }
   .feedback-dialog h2 { margin:6px 0 12px; font:600 21px/1.4 var(--display); }

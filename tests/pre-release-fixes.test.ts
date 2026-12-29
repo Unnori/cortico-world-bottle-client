@@ -465,4 +465,283 @@ describe('pre-release client audit fixes', () => {
     expect(await page.personal!({ action: 'reconcile', ...savedParent.draft }, 'page')).toMatchObject({ ok: true });
     expect(store.parentDraft?.deliveryPending).toBeUndefined();
   });
+
+  it('breaks pending letterDraft deadlocks (missing/mismatched throwIntent, in-flight sendPending, background catching)', async () => {
+    let blockThrow: (() => void) | null = null;
+    let failThrow = false;
+    const base = trackHarness({ config: { headlessEnabled: true, randomWake: false } });
+    const h = trackHarness({
+      config: { headlessEnabled: true, randomWake: false },
+      fetchImpl: async (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : String(input));
+        if (url.pathname === '/throw' && blockThrow) {
+          await new Promise<void>((resolve) => {
+            const release = blockThrow!;
+            blockThrow = () => { release(); resolve(); };
+          });
+          if (failThrow) {
+            throw Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) });
+          }
+        }
+        return Reflect.get(base.world, 'client').fetchImpl(input, init);
+      },
+    });
+    const host = new FakeHost();
+    await h.world.start(host);
+    const page = h.world.pageDeps();
+    const store = Reflect.get(h.world, 'store') as LocalStore;
+
+    // 1. Legacy/untracked letterDraft without throwIntent unlocks on explicit /desk reconcile when online.
+    await callTool(h.world, 'bottle_write', { text: '我家鱼写了一封没有投递核对号的旧草稿。', title: '无核对号' });
+    store.setDeliveryPending(store.letterDraft!, true);
+    expect(store.letterDraft?.throwIntent).toBeUndefined();
+    const legacyRef = { draftId: store.letterDraft!.draftId!, revision: store.letterDraft!.revision! };
+    const legacyRes = await page.desk!({ action: 'reconcile', kind: 'letter', ...legacyRef });
+    expect(legacyRes).toMatchObject({ ok: true, message: bottleI18n.t('zh', 'mailbox.repost.reconciledLegacy') });
+    expect(store.letterDraft?.deliveryPending).toBeUndefined();
+
+    // 2. Mismatched throwIntent.scope unlocks on explicit /desk reconcile instead of looping on mailbox.repost.checking,
+    //    even while background catching is active.
+    store.setDeliveryPending(store.letterDraft!, true, { scope: 'f'.repeat(64), operation: 'op_foreign_scope_123456789012345' });
+    Reflect.set(h.world, 'catching', true);
+    const scopeRes = await page.desk!({
+      action: 'reconcile',
+      kind: 'letter',
+      draftId: store.letterDraft!.draftId!,
+      revision: store.letterDraft!.revision!,
+    });
+    Reflect.set(h.world, 'catching', false);
+    expect(scopeRes).toMatchObject({ ok: true, message: bottleI18n.t('zh', 'mailbox.repost.reconciledLegacy') });
+    expect(store.letterDraft?.deliveryPending).toBeUndefined();
+
+    // 3. Matching throwIntent with tampered/unverifiable server delivery returns reconcileMismatch without unlocking for duplicate send.
+    //    Also verify 1.1.1 regression: a failed /desk reconcile on letterDraft MUST release sendPending so a retry or /discard succeeds!
+    const account = replyAccount(h.cfg.server!, store.identity!.clientId)!;
+    store.setDeliveryPending(store.letterDraft!, true, { scope: account.scope, operation: 'op_tampered_123456789012345678' });
+    Reflect.set(h.world, 'syncSupported', true);
+    vi.spyOn(Reflect.get(h.world, 'client'), 'sync').mockRejectedValueOnce(
+      Object.assign(new Error('network blip'), { code: 'network' }),
+    );
+    const failedReconcile = await page.desk!({
+      action: 'reconcile',
+      kind: 'letter',
+      draftId: store.letterDraft!.draftId!,
+      revision: store.letterDraft!.revision!,
+    });
+    expect(failedReconcile.ok).toBe(false);
+    expect(Reflect.get(h.world, 'sendPending')).toBeNull();
+
+    vi.spyOn(Reflect.get(h.world, 'client'), 'sync').mockResolvedValueOnce({
+      syncVersion: 1,
+      quota: { bottles_left: 2, catches_left: 2, replies_left: 2, original_v: 1 },
+      mailbox: [],
+      notes: [],
+      originals: {
+        owner: account.owner,
+        losses: [],
+        recovered: [],
+        delivery: { letterId: 'l_forged', operation: 'op_tampered_123456789012345678', at: Date.now() },
+      },
+    });
+    const mismatchRes = await page.desk!({
+      action: 'reconcile',
+      kind: 'letter',
+      draftId: store.letterDraft!.draftId!,
+      revision: store.letterDraft!.revision!,
+    });
+    expect(mismatchRes).toMatchObject({ ok: false, message: bottleI18n.t('zh', 'mailbox.repost.reconcileMismatch') });
+    expect(store.letterDraft?.deliveryPending).toBe(true);
+    store.setDeliveryPending(store.letterDraft!, false);
+
+    // 4. Clicking reconcile while initial sendPending (/throw) is still in flight awaits sendPending instead of throwing repost.busy.
+    let releaseThrow!: () => void;
+    blockThrow = () => {};
+    const waitGate = new Promise<void>((resolve) => { releaseThrow = resolve; });
+    const origBlock = blockThrow;
+    blockThrow = () => { origBlock(); };
+    failThrow = true;
+    let unblockHttp: (() => void) | null = null;
+    blockThrow = null;
+    vi.spyOn(Reflect.get(h.world, 'client'), 'throwLetter').mockImplementationOnce(async () => {
+      await new Promise<void>((r) => { unblockHttp = r; });
+      throw Object.assign(new Error('network timeout'), { code: 'network' });
+    });
+    const activeRef = { draftId: store.letterDraft!.draftId!, revision: store.letterDraft!.revision! };
+    const sendPromise = page.send('letter', activeRef);
+    await vi.waitFor(() => expect(store.letterDraft?.deliveryPending).toBe(true));
+    vi.spyOn(Reflect.get(h.world, 'client'), 'sync').mockResolvedValueOnce({
+      syncVersion: 1,
+      quota: { bottles_left: 2, catches_left: 2, replies_left: 2, original_v: 1 },
+      mailbox: [],
+      notes: [],
+      originals: { owner: account.owner, losses: [], recovered: [] },
+    });
+    const reconcilePromise = page.desk!({ action: 'reconcile', kind: 'letter', ...activeRef });
+    unblockHttp!();
+    void releaseThrow;
+    void waitGate;
+    expect((await sendPromise).ok).toBe(false);
+    const settledReconcile = await reconcilePromise;
+    expect(settledReconcile).toMatchObject({ ok: true, message: bottleI18n.t('zh', 'mailbox.offshore.reconciledNotSent') });
+    expect(store.letterDraft?.deliveryPending).toBeUndefined();
+  });
+
+  it('replaces window.confirm with in-page #confirm-dialog and shows live busyLabel feedback during slow actions', async () => {
+    const html = pageHtml();
+    expect(html).toContain('id="confirm-dialog" closedby="any"');
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)![1]!;
+    const afterAskConfirm = script.slice(script.indexOf('  function renderDraft('), script.indexOf('  var paperTarget ='));
+    const parentDraftScript = script.slice(script.indexOf('  function drawParentDraft('), script.indexOf('    var titleHead='));
+    // Every confirm flow in main mailbox rendering and pending parentDraft routes through askConfirm (#confirm-dialog), never raw window.confirm.
+    expect(afterAskConfirm.match(/window\.confirm/g)?.length ?? 0).toBe(0);
+    expect(parentDraftScript.match(/window\.confirm/g)?.length ?? 0).toBe(0);
+
+    const nodes = new Map<string, any>();
+    const makeNode = (tag: string, cls = '', text = '') => {
+      const listeners = new Map<string, Array<(...args: any[]) => void>>();
+      const attrs = new Map<string, string>();
+      const classSet = new Set(cls.split(/\s+/).filter(Boolean));
+      const node: any = {
+        tagName: tag.toUpperCase(),
+        className: cls,
+        textContent: text,
+        disabled: false,
+        open: false,
+        returnValue: '',
+        dataset: {} as Record<string, string>,
+        id: '',
+        parentElement: null as any,
+        children: [] as any[],
+        classList: {
+          add(c: string) { classSet.add(c); },
+          contains(c: string) { return classSet.has(c); },
+        },
+        setAttribute(k: string, v: string) { attrs.set(k, v); },
+        getAttribute(k: string) { return attrs.get(k) ?? null; },
+        removeAttribute(k: string) { attrs.delete(k); },
+        appendChild(child: any) { child.parentElement = node; node.children.push(child); return child; },
+        querySelectorAll(sel: string) {
+          return sel === 'button' ? node.children.filter((c: any) => c.tagName === 'BUTTON') : [];
+        },
+        addEventListener(type: string, fn: (...args: any[]) => void) {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+        dispatch(type: string, ev: any = {}) {
+          for (const fn of listeners.get(type) ?? []) fn(ev);
+        },
+      };
+      return node;
+    };
+
+    const confirmDialog = makeNode('dialog', 'feedback-dialog');
+    confirmDialog.showModal = vi.fn(() => { confirmDialog.open = true; });
+    confirmDialog.close = vi.fn((val?: string) => {
+      if (val !== undefined) confirmDialog.returnValue = val;
+      confirmDialog.open = false;
+      confirmDialog.dispatch('close');
+    });
+    const confirmTitle = makeNode('h2');
+    const confirmCopy = makeNode('p');
+    const confirmCancel = makeNode('button');
+    const confirmOk = makeNode('button');
+    const repostDialog = makeNode('dialog');
+    const offshoreDialog = makeNode('dialog');
+    nodes.set('confirm-dialog', confirmDialog);
+    nodes.set('confirm-title', confirmTitle);
+    nodes.set('confirm-copy', confirmCopy);
+    nodes.set('confirm-cancel', confirmCancel);
+    nodes.set('confirm-ok', confirmOk);
+    nodes.set('repost-dialog', repostDialog);
+    nodes.set('offshore-dialog', offshoreDialog);
+
+    const toasts: Array<{ msg: string; bad?: boolean }> = [];
+    const apiCalls: Array<{ path: string; payload: any; resolve: (v: any) => void }> = [];
+    const blockedWindowConfirm = vi.fn(() => false);
+
+    const ctx: any = createContext({
+      busy: false,
+      waiting: false,
+      waitStarted: 0,
+      starPending: false,
+      state: {
+        letterDraft: { kind: 'letter', draftId: 'd-1', revision: 3, topic: '三点半', body: '海风很轻。', deliveryLocked: 'pending' },
+        held: null,
+        received: [],
+      },
+      window: { confirm: blockedWindowConfirm },
+      document: {
+        getElementById: (id: string) => nodes.get(id) ?? makeNode('div'),
+      },
+      el: (tag: string, cls?: string | null, text?: string) => makeNode(tag, cls ?? '', text ?? ''),
+      tr: (k: string, fb?: string) => bottleI18n.t('zh', k as any) || fb || k,
+      botName: () => '鱼鱼',
+      letterSheet: () => makeNode('div'),
+      toast: (msg: string, bad?: boolean) => { toasts.push({ msg, bad }); },
+      refresh: vi.fn(),
+      reveal: vi.fn(),
+      focusDeskArrival: vi.fn(),
+      api: (path: string, payload: any) =>
+        new Promise((resolve) => {
+          apiCalls.push({ path, payload, resolve });
+        }),
+    });
+
+    const slice = script.slice(script.indexOf('  function run('), script.indexOf('  function renderHeld('));
+    new Script(slice).runInContext(ctx);
+
+    const card = ctx.renderDraft(ctx.state.letterDraft, ctx.state);
+    const actionsBox = card.children.find((c: any) => c.className === 'actions');
+    const [reconcileBtn, discardBtn] = actionsBox.children;
+    expect(reconcileBtn.textContent).toBe('核对海边状态');
+    expect(discardBtn.textContent).toBe('删除本机未决稿');
+    expect(discardBtn.getAttribute('aria-haspopup')).toBe('dialog');
+
+    // 1. Clicking reconcile shows live "正在核对…" label, disables sibling button, and surfaces busy toast on extra clicks.
+    reconcileBtn.onclick();
+    expect(reconcileBtn.textContent).toBe('正在核对…');
+    expect(reconcileBtn.getAttribute('aria-busy')).toBe('true');
+    expect(discardBtn.disabled).toBe(true);
+    reconcileBtn.onclick();
+    expect(toasts.at(-1)?.msg).toBe('正在处理上一项操作，请稍候。');
+    expect(apiCalls).toHaveLength(1);
+    apiCalls[0]!.resolve({ ok: false, message: '还没连上海边。' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(reconcileBtn.textContent).toBe('核对海边状态');
+    expect(reconcileBtn.getAttribute('aria-busy')).toBeNull();
+    expect(discardBtn.disabled).toBe(false);
+
+    // 2. Even when browser blocks window.confirm (returns false), clicking discard opens #confirm-dialog and deletes on confirm.
+    discardBtn.onclick();
+    expect(blockedWindowConfirm).not.toHaveBeenCalled();
+    expect(confirmDialog.open).toBe(true);
+    expect(confirmTitle.textContent).toBe('删除这份本机未决稿？');
+    expect(confirmOk.textContent).toBe('确认删除');
+
+    // Cancel leaves draft untouched.
+    confirmCancel.onclick();
+    expect(confirmDialog.open).toBe(false);
+    expect(apiCalls).toHaveLength(1);
+
+    // Reopen and confirm deletion -> sends /discard with exact draftId & revision and shows "正在删除…" while in flight.
+    discardBtn.onclick();
+    expect(confirmDialog.open).toBe(true);
+    confirmOk.onclick();
+    await Promise.resolve();
+    expect(confirmDialog.open).toBe(false);
+    expect(apiCalls).toHaveLength(2);
+    expect(apiCalls[1]).toMatchObject({
+      path: '/discard',
+      payload: { kind: 'letter', draftId: 'd-1', revision: 3 },
+    });
+    expect(discardBtn.textContent).toBe('正在删除…');
+    expect(reconcileBtn.disabled).toBe(true);
+    apiCalls[1]!.resolve({ ok: true, message: '这封不写了。' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(discardBtn.textContent).toBe('删除本机未决稿');
+    expect(reconcileBtn.disabled).toBe(false);
+  });
 });

@@ -217,6 +217,14 @@ ${renderReaderHtml(t)}
     <button class="btn" type="button" id="offshore-confirm" data-i18n="mailbox.offshore.action">${esc(t('mailbox.offshore.action'))}</button>
   </div>
 </dialog>
+<dialog class="feedback-dialog" id="confirm-dialog" closedby="any" aria-labelledby="confirm-title" aria-describedby="confirm-copy">
+  <h2 id="confirm-title" data-i18n="mailbox.confirm.title">${esc(t('mailbox.confirm.title'))}</h2>
+  <p id="confirm-copy"></p>
+  <div class="actions">
+    <button class="btn ghost" type="button" id="confirm-cancel" autofocus data-i18n="mailbox.confirm.cancel">${esc(t('mailbox.confirm.cancel'))}</button>
+    <button class="btn seal" type="button" id="confirm-ok" data-i18n="mailbox.confirm.ok">${esc(t('mailbox.confirm.ok'))}</button>
+  </div>
+</dialog>
 <dialog class="feedback-dialog" id="feedback-dialog" aria-labelledby="feedback-title" aria-describedby="feedback-intro">
   <div class="feedback-heading"><div><span class="feedback-kicker" data-i18n="mailbox.feedback.kicker">${esc(t('mailbox.feedback.kicker'))}</span><h2 id="feedback-title" data-i18n="mailbox.feedback.title">${esc(t('mailbox.feedback.title'))}</h2></div><button id="feedback-close" class="feedback-close" type="button" aria-label="${esc(t('mailbox.feedback.closeAria'))}" data-i18n-aria="mailbox.feedback.closeAria" autofocus>${renderInlineSvg('nori-ink-cross', '', '', 'mini')}</button></div>
   <p id="feedback-intro" data-i18n="mailbox.feedback.intro">${esc(t('mailbox.feedback.intro'))}</p>
@@ -614,15 +622,25 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     return d.toLocaleDateString(tag, { year: 'numeric', month: 'long', day: 'numeric' });
   }
 
-  function run(path, button, payload) {
-    if (busy) return;
+  function run(path, button, payload, busyLabel) {
+    if (busy) { toast(tr('mailbox.toast.busy', '正在处理上一项操作，请稍候。')); return; }
     busy = true;
+    var idleLabel = button.textContent;
+    if (busyLabel) button.textContent = busyLabel;
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
-    api(path, payload).then(function (res) {
+    var peerGroup = button.parentElement && button.parentElement.classList && button.parentElement.classList.contains('actions') ? button.parentElement : null;
+    var peers = peerGroup ? Array.from(peerGroup.querySelectorAll('button')).filter(function (peer) { return peer !== button && !peer.disabled; }) : [];
+    peers.forEach(function (peer) { peer.disabled = true; });
+    function restoreButton() {
       busy = false;
       button.disabled = false;
       button.removeAttribute('aria-busy');
+      if (busyLabel) button.textContent = idleLabel;
+      peers.forEach(function (peer) { peer.disabled = false; });
+    }
+    api(path, payload).then(function (res) {
+      restoreButton();
       if (!res || res.ok !== true) {
         toast((res && res.message) || tr('mailbox.toast.actionFailed', '没成，再试一次。'), !(res && res.reason === 'tide_out'));
         refresh();
@@ -632,9 +650,7 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       toast(res.message || tr('mailbox.toast.actionDone', '好了。'));
       refresh();
     }).catch(function () {
-      busy = false;
-      button.disabled = false;
-      button.removeAttribute('aria-busy');
+      restoreButton();
       toast(tr('mailbox.toast.offline', '信箱暂时打不开，稍后再试一次。'), true);
     });
   }
@@ -644,16 +660,29 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     list.forEach(function (item) {
       var btn = el('button', 'btn ' + (item.style || ''), item.label);
       btn.type = 'button';
-      if (item.offshore || item.repost) btn.setAttribute('aria-haspopup', 'dialog');
+      if (item.offshore || item.repost || item.confirm) btn.setAttribute('aria-haspopup', 'dialog');
       if (item.disabled) {
         btn.disabled = true;
         btn.setAttribute('aria-disabled', 'true');
       } else {
         btn.onclick = function () {
-          if (item.confirm && !window.confirm(item.confirm)) return;
+          if (busy) { toast(tr('mailbox.toast.busy', '正在处理上一项操作，请稍候。')); return; }
+          var payload = item.body || (item.ref ? {kind:item.kind,draftId:item.ref.draftId,revision:item.ref.revision} : item.letterId ? {letterId:item.letterId} : item.kind ? { kind: item.kind } : undefined);
+          if (item.confirm) {
+            askConfirm({
+              title: item.confirmTitle || tr('mailbox.confirm.title', '确认这项操作？'),
+              copy: item.confirm,
+              okLabel: item.confirmLabel || item.label,
+              guard: item.ref ? function () {
+                var cur = state && [state.letterDraft, state.replyDraft, state.draft].find(function (d) { return d && d.draftId === item.ref.draftId; });
+                return !!(cur && cur.revision === item.ref.revision);
+              } : null
+            }, function () { run(item.path, btn, payload, item.busyLabel); });
+            return;
+          }
           if (item.offshore) { confirmOffshore(item.letterId, btn); return; }
           if (item.repost) { confirmRepost(item.repost, btn); return; }
-          run(item.path, btn, item.body || (item.ref ? {kind:item.kind,draftId:item.ref.draftId,revision:item.ref.revision} : item.letterId ? {letterId:item.letterId} : item.kind ? { kind: item.kind } : undefined));
+          run(item.path, btn, payload, item.busyLabel);
         };
       }
       box.appendChild(btn);
@@ -711,6 +740,67 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     dialog.showModal();
   }
 
+  var confirmDialog = document.getElementById('confirm-dialog'), confirmGuard = null, confirmResolve = null;
+  function finishConfirm(accepted) {
+    var resolve = confirmResolve;
+    confirmResolve = null;
+    confirmGuard = null;
+    if (confirmDialog) {
+      var okBtn = document.getElementById('confirm-ok');
+      if (okBtn) okBtn.onclick = null;
+      confirmDialog.returnValue = '';
+    }
+    if (resolve) resolve(accepted);
+  }
+  if (confirmDialog) {
+    document.getElementById('confirm-cancel').onclick = function () { confirmDialog.close(); };
+    confirmDialog.addEventListener('close', function () {
+      if (confirmDialog.open) return;
+      var accepted = confirmDialog.returnValue === 'confirm';
+      finishConfirm(accepted);
+      focusDeskArrival();
+    });
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+      var confirmPressedOutside = false;
+      var outsideConfirm = function (e) {
+        var r = confirmDialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      confirmDialog.addEventListener('pointerdown', function (e) { confirmPressedOutside = e.target === confirmDialog && outsideConfirm(e); });
+      confirmDialog.addEventListener('pointerup', function (e) { if (confirmPressedOutside && e.target === confirmDialog && outsideConfirm(e)) confirmDialog.close(); confirmPressedOutside = false; });
+    }
+  }
+  function askConfirm(opts, onConfirm) {
+    var copy = typeof opts === 'string' ? opts : (opts && opts.copy) || '';
+    if (!confirmDialog || typeof confirmDialog.showModal !== 'function') {
+      var ok = typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(copy) : false;
+      if (ok && onConfirm) onConfirm();
+      return Promise.resolve(ok);
+    }
+    if (confirmDialog.open) return Promise.resolve(false);
+    if (opts && opts.guard && !opts.guard()) { refresh(); return Promise.resolve(false); }
+    confirmGuard = (opts && opts.guard) || null;
+    document.getElementById('confirm-title').textContent = (opts && opts.title) || tr('mailbox.confirm.title', '确认这项操作？');
+    document.getElementById('confirm-copy').textContent = copy;
+    document.getElementById('confirm-cancel').textContent = (opts && opts.cancelLabel) || tr('mailbox.confirm.cancel', '先留着');
+    var okNode = document.getElementById('confirm-ok');
+    okNode.textContent = (opts && opts.okLabel) || tr('mailbox.confirm.ok', '确认删除');
+    return new Promise(function (resolve) {
+      confirmResolve = function (accepted) {
+        resolve(accepted);
+        if (accepted && onConfirm) onConfirm();
+      };
+      okNode.onclick = function () {
+        var valid = confirmDialog.open && (!confirmGuard || confirmGuard());
+        confirmDialog.close(valid ? 'confirm' : '');
+        if (!valid) refresh();
+      };
+      confirmDialog.returnValue = '';
+      confirmDialog.showModal();
+      reveal(confirmDialog);
+    });
+  }
+
   function renderDraft(draft, s) {
     var card = el('div', 'card draft-card');
     var isLetter = draft.kind === 'letter';
@@ -732,10 +822,10 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
       var confirmed = draft.deliveryLocked === 'confirmed';
       card.appendChild(el('div','hint',tr(isLetter ? (confirmed ? 'mailbox.repost.receipt' : 'mailbox.repost.checking') :
         (confirmed ? 'mailbox.offshore.receipt' : 'mailbox.offshore.pending'))));
-      if (confirmed) card.appendChild(buttons([{label:tr('mailbox.offshore.saveReceipt'),path:'/send',kind:draft.kind,ref:draft,style:'seal'}]));
+      if (confirmed) card.appendChild(buttons([{label:tr('mailbox.offshore.saveReceipt'),busyLabel:tr('mailbox.offshore.reconciling','正在核对…'),path:'/send',kind:draft.kind,ref:draft,style:'seal'}]));
       else card.appendChild(buttons([
-        {label:tr('mailbox.offshore.reconcile','核对海边状态'),path:'/desk',body:{action:'reconcile',kind:draft.kind,draftId:draft.draftId,revision:draft.revision},style:'seal'},
-        {label:tr(isLetter?'mailbox.repost.discard':'mailbox.offshore.discardPending','删除本机未决稿'),confirm:tr(isLetter?'mailbox.repost.discardCheck':'mailbox.offshore.discardPendingCheck'),path:'/discard',kind:draft.kind,ref:draft,style:'ghost'}
+        {label:tr('mailbox.offshore.reconcile','核对海边状态'),busyLabel:tr('mailbox.offshore.reconciling','正在核对…'),path:'/desk',body:{action:'reconcile',kind:draft.kind,draftId:draft.draftId,revision:draft.revision},style:'seal'},
+        {label:tr(isLetter?'mailbox.repost.discard':'mailbox.offshore.discardPending','删除本机未决稿'),confirmTitle:tr('mailbox.repost.discardTitle','删除这份本机未决稿？'),confirmLabel:tr('mailbox.repost.discardConfirm','确认删除'),busyLabel:tr('mailbox.offshore.discarding','正在删除…'),confirm:tr(isLetter?'mailbox.repost.discardCheck':'mailbox.offshore.discardPendingCheck'),path:'/discard',kind:draft.kind,ref:draft,style:'ghost'}
       ]));
       return card;
     }
@@ -1476,9 +1566,16 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   function deleteLink(letterId) {
     var btn = el('button', 'link mini', tr('mailbox.btn.delete', '删除'));
     btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'dialog');
     btn.onclick = function () {
-      if (!window.confirm(tr('mailbox.book.confirmDelete', '删掉这一条本地记录？只删这台机器上的，海里的信不受影响。'))) return;
-      run('/forget', btn, { letterId: letterId });
+      if (busy) { toast(tr('mailbox.toast.busy', '正在处理上一项操作，请稍候。')); return; }
+      askConfirm({
+        title: tr('mailbox.book.confirmDeleteTitle', '删除这条本机记录？'),
+        copy: tr('mailbox.book.confirmDelete', '删掉这一条本地记录？只删这台机器上的，海里的信不受影响。'),
+        okLabel: tr('mailbox.btn.delete', '删除')
+      }, function () {
+        run('/forget', btn, { letterId: letterId }, tr('mailbox.offshore.discarding', '正在删除…'));
+      });
     };
     return btn;
   }
@@ -1827,9 +1924,16 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
     }
     var clear = el('button', 'link', tr('mailbox.btn.clearAll', '清空这些记录'));
     clear.type = 'button';
+    clear.setAttribute('aria-haspopup', 'dialog');
     clear.onclick = function () {
-      if (!window.confirm(tr('mailbox.book.confirmClearAll', '清空这台机器上保存的所有信件记录？这个动作不能撤销。'))) return;
-      run('/forget', clear, { all: true });
+      if (busy) { toast(tr('mailbox.toast.busy', '正在处理上一项操作，请稍候。')); return; }
+      askConfirm({
+        title: tr('mailbox.book.confirmClearAllTitle', '清空本机保存的历史记录？'),
+        copy: tr('mailbox.book.confirmClearAll', '清空这台机器上保存的所有信件记录？这个动作不能撤销。'),
+        okLabel: tr('mailbox.btn.clearAll', '清空这些记录')
+      }, function () {
+        run('/forget', clear, { all: true });
+      });
     };
     storage.appendChild(clear);
     foot.appendChild(storage);
@@ -1852,16 +1956,18 @@ var wakePolicies = ${JSON.stringify(WAKE_POLICIES)};
   function refresh() {
     clearTimeout(timer);
     if (document.hidden) { timer = setTimeout(refresh, 5000); return Promise.resolve(); }
+    if (busy) { timer = setTimeout(refresh, 1200); return Promise.resolve(); }
     if (!appearanceStarted) { appearanceStarted = true; syncAppearance(); }
     refreshAnnouncement();
     refreshPapers();
     var sequence = ++refreshSequence;
     return fontSnapshotHeaders().then(function (headers) { return fetch('/draft', { headers: headers }); }).then(function (res) { if (!res.ok) throw new Error('draft ' + res.status); return res.json(); }).then(function (snapshot) {
-      if (sequence !== refreshSequence) return;
+      if (sequence !== refreshSequence || busy) return;
       if(typeof verifyPersonalView==='function')verifyPersonalView(snapshot);
       if (window.bottleSound) window.bottleSound.snapshot(snapshot);
       state = snapshot;
       if (repostDialog.open && !sameRepost()) repostDialog.close();
+      if (confirmDialog && confirmDialog.open && confirmGuard && !confirmGuard()) confirmDialog.close();
       var returnDialog = document.getElementById('offshore-dialog');
       if (returnDialog.open && (!state.held || !state.held.offshore || state.held.protectedUntil || state.held.settling ||
           state.held.letterId !== returnDialog.dataset.letterId)) returnDialog.close();

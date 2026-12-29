@@ -282,7 +282,7 @@ export const personalScript=String.raw`
     return svg;
   }
   function personalRow(parent){var row=el('div','personal-row');parent.appendChild(row);return row;}
-  function personalButton(parent,label,fn,primary,iconKey){
+  function personalButton(parent,label,fn,primary,iconKey,busyLabel){
     var btn=el('button','btn '+(primary?'seal':'ghost')+(iconKey?' has-icon':''));
     btn.type='button';
     if(iconKey){
@@ -293,11 +293,13 @@ export const personalScript=String.raw`
     }
     btn.onclick=async function(){
       if(personalBusy)return;
-      personalBusy=true;btn.disabled=true;personalInfo.textContent='';
+      personalBusy=true;btn.disabled=true;btn.setAttribute('aria-busy','true');
+      var idle=btn.textContent;if(!iconKey && busyLabel)btn.textContent=busyLabel;
+      personalInfo.textContent='';
       var session=personalSession;
       try{await fn();}
       catch(e){if(personalSession===session)personalInfo.textContent=e && e.userMessage || pt('changed');}
-      finally{if(personalSession===session){personalBusy=false;btn.disabled=false;}}
+      finally{btn.removeAttribute('aria-busy');if(!iconKey && busyLabel)btn.textContent=idle;if(personalSession===session){personalBusy=false;btn.disabled=false;}}
     };
     parent.appendChild(btn);
     return btn;
@@ -372,11 +374,18 @@ export const personalScript=String.raw`
         personalButton(pendingRow,tr(d.confirmed?'mailbox.offshore.saveReceipt':'mailbox.offshore.reconcile'),async function(){
           var res=await privateCall(Object.assign({action:'reconcile'},ref));
           personalDirty=false;await loadPersonal('letters');personalInfo.textContent=res.message||pt('done');refresh();
-        },true);
-        if(!d.confirmed)personalButton(pendingRow,tr('mailbox.repost.discard'),async function(){
-          if(!window.confirm(tr('mailbox.repost.discardCheck')))return;
-          await privateCall(Object.assign({action:'discard'},ref));personalDirty=false;await loadPersonal();personalInfo.textContent=pt('done');
-        });
+        },true,null,tr('mailbox.offshore.reconciling','正在核对…'));
+        if(!d.confirmed){
+          var delBtn=personalButton(pendingRow,tr('mailbox.repost.discard'),async function(){
+            await privateCall(Object.assign({action:'discard'},ref));personalDirty=false;await loadPersonal();personalInfo.textContent=pt('done');
+          },false,null,tr('mailbox.offshore.discarding','正在删除…'));
+          var runDiscard=delBtn.onclick;
+          delBtn.setAttribute('aria-haspopup','dialog');
+          delBtn.onclick=function(){
+            if(personalBusy)return;
+            askConfirm({title:tr('mailbox.repost.discardTitle','删除这份本机未决稿？'),copy:tr('mailbox.repost.discardCheck'),okLabel:tr('mailbox.repost.discardConfirm','确认删除')},runDiscard);
+          };
+        }
       }
       return;
     }
